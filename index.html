@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game Hub</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  :root { --acc:#00e5ff; --bg:#05080d; --text:#d6e4ef; --dim:#6f8394; --line:rgba(0,229,255,.28); --glass:rgba(10,20,30,.55); --red:#ff4d5e; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; background:var(--bg); color:var(--text); font-family:'Share Tech Mono',ui-monospace,monospace; font-size:16px;
+         display:flex; align-items:center; justify-content:center; padding:20px; overflow-x:hidden; }
+  /* single soft glow + tech grid + scanlines */
+  body::before { content:""; position:fixed; inset:0; z-index:0;
+    background:radial-gradient(circle at 50% -10%, rgba(0,229,255,.18), transparent 55%),
+      linear-gradient(rgba(0,229,255,.06) 1px,transparent 1px), linear-gradient(90deg,rgba(0,229,255,.06) 1px,transparent 1px);
+    background-size:100% 100%,40px 40px,40px 40px; }
+  body::after { content:""; position:fixed; inset:0; z-index:3; pointer-events:none; opacity:.35;
+    background:repeating-linear-gradient(0deg, rgba(0,0,0,.25) 0 1px, transparent 1px 3px); }
+
+  .glass { position:relative; z-index:1; width:min(94vw,620px); padding:32px 28px; text-align:center;
+           background:var(--glass); border:1px solid var(--line); border-radius:6px;
+           backdrop-filter:blur(18px) saturate(140%); -webkit-backdrop-filter:blur(18px) saturate(140%);
+           box-shadow:0 0 40px rgba(0,229,255,.1), inset 0 0 30px rgba(0,229,255,.04); }
+  /* HUD corner brackets */
+  .glass::before,.glass::after { content:""; position:absolute; width:22px; height:22px; border:2px solid var(--acc); pointer-events:none; }
+  .glass::before { top:-2px; left:-2px; border-right:0; border-bottom:0; }
+  .glass::after { bottom:-2px; right:-2px; border-left:0; border-top:0; }
+
+  .sys { display:flex; justify-content:space-between; font-size:12px; color:var(--dim); letter-spacing:2px; margin-bottom:18px; }
+  .sys i { display:inline-block; width:7px; height:7px; background:var(--acc); border-radius:50%; margin-right:6px; box-shadow:0 0 8px var(--acc); animation:blink 1.6s infinite; }
+  @keyframes blink { 50% { opacity:.25; } }
+  h1 { font-family:'Orbitron',sans-serif; font-weight:900; font-size:clamp(28px,7vw,44px); margin:0; letter-spacing:6px; color:#fff; text-shadow:0 0 18px var(--acc); }
+  h1 span { color:var(--acc); }
+  .sub { color:var(--dim); margin:8px 0 24px; letter-spacing:2px; font-size:13px; }
+  .lbl { text-align:left; color:var(--acc); font-size:12px; letter-spacing:3px; margin:0 0 8px; }
+
+  .games { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:24px; }
+  .game { padding:14px 10px; border:1px solid rgba(255,255,255,.1); border-radius:4px; background:rgba(255,255,255,.03); position:relative; text-align:left; }
+  .game .ic { font-size:26px; display:block; margin-bottom:6px; filter:grayscale(1) brightness(1.2); }
+  .game b { font-family:'Orbitron',sans-serif; font-size:12px; letter-spacing:2px; color:#fff; }
+  .game small { display:block; color:var(--dim); font-size:12px; margin-top:2px; }
+  .game.on { border-color:var(--acc); box-shadow:0 0 18px rgba(0,229,255,.25), inset 0 0 14px rgba(0,229,255,.08); }
+  .game.on::after { content:"● ONLINE"; position:absolute; top:8px; right:8px; font-size:10px; color:var(--acc); letter-spacing:1px; }
+  .game.off { opacity:.4; }
+  .game.off::after { content:"LOCKED"; position:absolute; top:8px; right:8px; font-size:10px; color:var(--dim); letter-spacing:1px; }
+
+  .row { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+  button, input { font:inherit; font-size:16px; letter-spacing:2px; padding:13px 22px; border-radius:4px; color:#fff; border:1px solid var(--acc); }
+  button { cursor:pointer; background:rgba(0,229,255,.12); text-transform:uppercase; transition:.2s; }
+  button:hover { background:var(--acc); color:#001419; box-shadow:0 0 24px var(--acc); }
+  button.ghost { border-color:rgba(255,255,255,.25); background:transparent; }
+  button.ghost:hover { border-color:var(--acc); background:var(--acc); }
+  input { width:130px; text-align:center; text-transform:uppercase; letter-spacing:8px; background:rgba(0,0,0,.45); outline:none; border-color:rgba(255,255,255,.25); }
+  input:focus { border-color:var(--acc); box-shadow:0 0 14px rgba(0,229,255,.4); }
+  .or { margin:16px 0; color:var(--dim); font-size:12px; letter-spacing:4px; }
+  #err { color:var(--red); min-height:20px; margin:12px 0 0; font-size:14px; }
+
+  .hidden { display:none !important; }
+  .top { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+  .chip { border:1px solid var(--line); background:rgba(0,0,0,.4); border-radius:4px; padding:6px 14px; font-size:13px; color:var(--dim); letter-spacing:2px; }
+  .chip b { font-family:'Orbitron',sans-serif; color:var(--acc); letter-spacing:5px; margin-left:6px; cursor:pointer; }
+  .players { display:flex; gap:10px; margin:16px 0 8px; }
+  .pl { flex:1; padding:9px; border:1px solid rgba(255,255,255,.12); border-radius:4px; font-size:14px; color:var(--dim); transition:.25s; }
+  .pl.turn { border-color:var(--acc); color:#fff; box-shadow:0 0 16px rgba(0,229,255,.35), inset 0 0 12px rgba(0,229,255,.08); }
+  .pl.wait { opacity:.45; }
+  #status { color:var(--acc); font-size:13px; letter-spacing:3px; min-height:20px; margin:8px 0; }
+
+  #board { display:grid; grid-template-columns:repeat(8,1fr); width:min(86vw,480px); aspect-ratio:1; margin:10px auto 18px;
+           border:1px solid var(--acc); border-radius:2px; box-shadow:0 0 30px rgba(0,229,255,.25); overflow:hidden; }
+  .sq { display:flex; align-items:center; justify-content:center; font-size:min(8vw,44px); cursor:pointer; position:relative; user-select:none; }
+  .sq.l { background:#233443; } .sq.d { background:#0f1a25; }
+  .sq.sel { outline:2px solid var(--acc); outline-offset:-2px; background:rgba(0,229,255,.28) !important; }
+  .sq.hint::after { content:""; width:26%; height:26%; border:2px solid var(--acc); border-radius:50%; background:rgba(0,229,255,.25); position:absolute; }
+  .sq.chk { background:rgba(255,77,94,.45) !important; }
+  .w { color:#fff; text-shadow:0 0 8px rgba(255,255,255,.5); }
+  .b { color:#5a7a8f; text-shadow:0 0 6px rgba(0,229,255,.35); }
+  .credit { position:fixed; left:0; right:0; bottom:0; z-index:2; text-align:center; padding:12px 10px; font-size:13px; letter-spacing:3px; color:var(--dim);
+            background:linear-gradient(to top, rgba(5,8,13,.95), transparent); pointer-events:none; }
+  .credit b { font-family:'Orbitron',sans-serif; font-weight:700; color:var(--acc); letter-spacing:3px; text-shadow:0 0 12px var(--acc); }
+  body { padding-bottom:60px; }
+</style>
+</head>
+<body>
+
+<div class="glass" id="home">
+  <div class="sys"><span><i></i>SYS.ONLINE</span><span>V1.0 // MULTIPLAYER</span></div>
+  <h1>GAME<span>HUB</span></h1>
+  <p class="sub">SELECT GAME · INITIALIZE ROOM · PLAY</p>
+  <p class="lbl">// GAME MODULES</p>
+  <div class="games">
+    <div class="game on"><span class="ic">♟️</span><b>CHESS</b><small>2 players</small></div>
+    <div class="game off"><span class="ic">🃏</span><b>UNO</b><small>2–10 players</small></div>
+    <div class="game off"><span class="ic">🎲</span><b>LUDO</b><small>4–6 players</small></div>
+    <div class="game off"><span class="ic">🏎️</span><b>RACING</b><small>2 players</small></div>
+    <div class="game off"><span class="ic">🏒</span><b>HOCKEY</b><small>2 players</small></div>
+  </div>
+  <div class="row"><button id="create">&gt; Create Room</button></div>
+  <div class="or">// OR //</div>
+  <div class="row"><input id="code" maxlength="4" placeholder="CODE"><button id="join" class="ghost">Join Room</button></div>
+  <p id="err"></p>
+</div>
+
+<div class="glass hidden" id="game">
+  <div class="top">
+    <div class="chip">ROOM<b id="roomCode" title="Click to copy"></b></div>
+    <button class="ghost" style="padding:8px 16px;font-size:13px" onclick="location.reload()">Disconnect</button>
+  </div>
+  <div class="players">
+    <div class="pl" id="p1">⚪ White</div>
+    <div class="pl" id="p2">⚫ Black</div>
+  </div>
+  <div id="status">WAITING FOR OPPONENT…</div>
+  <div id="board"></div>
+</div>
+
+<div class="credit">// CREATED BY <b>SIDDARTH S SALIMATH</b></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io();
+const PIECES = { K:'♚',Q:'♛',R:'♜',B:'♝',N:'♞',P:'♟' };
+let myColor = null, st = null, selected = null;
+const $ = id => document.getElementById(id);
+
+function enter(res) {
+  if (!res.ok) { $('err').textContent = '! ' + res.error.toUpperCase(); return; }
+  myColor = res.color;
+  $('home').classList.add('hidden'); $('game').classList.remove('hidden');
+  $('roomCode').textContent = res.code;
+}
+$('create').onclick = () => socket.emit('create', enter);
+$('join').onclick = () => socket.emit('join', $('code').value, enter);
+$('code').addEventListener('keydown', e => { if (e.key === 'Enter') $('join').click(); });
+$('roomCode').onclick = () => navigator.clipboard && navigator.clipboard.writeText($('roomCode').textContent);
+
+socket.on('state', s => { st = s; selected = null; render(); });
+socket.on('left', () => { $('status').textContent = '! OPPONENT DISCONNECTED'; });
+
+function render() {
+  const rows = st.fen.split(' ')[0].split('/');
+  const grid = rows.map(r => { const row = []; for (const ch of r) { if (/\d/.test(ch)) for (let i=0;i<+ch;i++) row.push(null); else row.push(ch); } return row; });
+
+  if (st.over) $('status').textContent = '■ ' + st.result.toUpperCase();
+  else if (st.players < 2) $('status').textContent = 'WAITING FOR OPPONENT — SHARE ROOM CODE';
+  else $('status').textContent = (st.turn === myColor ? '> YOUR TURN' : "> OPPONENT'S TURN") + (st.check ? ' // CHECK' : '');
+
+  const you = myColor === 'w' ? 'p1' : 'p2', opp = myColor === 'w' ? 'p2' : 'p1';
+  $(you).textContent = (myColor === 'w' ? '⚪ White' : '⚫ Black') + ' · YOU';
+  $(opp).textContent = (myColor === 'w' ? '⚫ Black' : '⚪ White') + (st.players < 2 ? ' · WAITING' : ' · OPPONENT');
+  $(opp).classList.toggle('wait', st.players < 2);
+  $('p1').classList.toggle('turn', !st.over && st.players === 2 && st.turn === 'w');
+  $('p2').classList.toggle('turn', !st.over && st.players === 2 && st.turn === 'b');
+
+  const targets = selected ? st.moves.filter(m => m.from === selected).map(m => m.to) : [];
+  const board = $('board'); board.innerHTML = '';
+  for (let vr = 0; vr < 8; vr++) for (let vc = 0; vc < 8; vc++) {
+    const r = myColor === 'w' ? vr : 7 - vr, c = myColor === 'w' ? vc : 7 - vc;
+    const name = 'abcdefgh'[c] + (8 - r);
+    const p = grid[r][c];
+    const d = document.createElement('div');
+    d.className = 'sq ' + ((r + c) % 2 ? 'd' : 'l');
+    if (name === selected) d.classList.add('sel');
+    if (targets.includes(name)) d.classList.add('hint');
+    if (p && st.check && p.toLowerCase() === 'k' && ((p === p.toUpperCase() ? 'w' : 'b') === st.turn)) d.classList.add('chk');
+    if (p) { const s = document.createElement('span'); s.textContent = PIECES[p.toUpperCase()]; s.className = p === p.toUpperCase() ? 'w' : 'b'; d.appendChild(s); }
+    d.onclick = () => clickSquare(name, p);
+    board.appendChild(d);
+  }
+}
+
+function clickSquare(name, piece) {
+  if (!st || st.over || st.players < 2 || st.turn !== myColor) return;
+  if (selected && st.moves.some(m => m.from === selected && m.to === name)) {
+    socket.emit('move', { from: selected, to: name }); // pawn promotion auto-queens
+    return;
+  }
+  const mine = piece && (piece === piece.toUpperCase() ? 'w' : 'b') === myColor;
+  selected = mine ? name : null;
+  render();
+}
+</script>
+</body>
+</html>
