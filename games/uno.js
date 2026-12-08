@@ -1,11 +1,17 @@
 // games/uno.js — Server-authoritative Blazing 8s (UNO) for 2-10 players.
 const COLORS = ['red', 'blue', 'green', 'yellow'];
 const NUMBERS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
-const ACTIONS = ['skip', 'reverse'];
-const STACK_VALUES = ['draw2', 'draw4'];
+const ACTIONS = ['skip', 'reverse', 'swap'];
+const DRAW_VALUES = ['draw2', 'draw4'];
 
 const rooms = {};
 const socketRoom = {};
+const TURN_MS = 30000; // 30s per turn; if time runs out: +1 card and the turn is skipped
+
+function advance(g, steps = 1) {
+  g.turn = nextIdx(g, steps);
+  g.deadline = Date.now() + TURN_MS;
+}
 
 function shuffle(arr) {
   for (let i = arr.length - 1; i > 0; i--) {
@@ -15,7 +21,7 @@ function shuffle(arr) {
   return arr;
 }
 
-function stackAmount(value) {
+function drawCountOf(value) {
   if (value === 'draw2') return 2;
   if (value === 'draw4') return 4;
   const parsed = Number(String(value || '').replace('+', ''));
@@ -29,25 +35,21 @@ function makeDeck(playerCount) {
 
   for (let d = 0; d < decks; d++) {
     for (const color of COLORS) {
-      // Number cards 0-9 (colored 8 is a normal 8, not a wild color changer)
       for (const n of NUMBERS) {
         deck.push({ id: nextId++, kind: 'num', color, value: n });
         if (n !== '0') {
           deck.push({ id: nextId++, kind: 'num', color, value: n });
         }
       }
-      // Skip & Reverse
       for (const act of ACTIONS) {
         deck.push({ id: nextId++, kind: 'action', color, value: act });
         deck.push({ id: nextId++, kind: 'action', color, value: act });
       }
-      // Colored stack cards (+2 and +4) — no color picker needed
-      for (const sv of STACK_VALUES) {
-        deck.push({ id: nextId++, kind: 'stack', color, value: sv, stackValue: stackAmount(sv) });
-        deck.push({ id: nextId++, kind: 'stack', color, value: sv, stackValue: stackAmount(sv) });
+      for (const dv of DRAW_VALUES) {
+        deck.push({ id: nextId++, kind: 'draw', color, value: dv, drawCount: drawCountOf(dv) });
+        deck.push({ id: nextId++, kind: 'draw', color, value: dv, drawCount: drawCountOf(dv) });
       }
     }
-    // Blazing Color Changer (4-color wild card)
     for (let w = 0; w < 4; w++) {
       deck.push({ id: nextId++, kind: 'wild', color: null, value: 'color' });
     }
@@ -90,9 +92,6 @@ function nextIdx(g, steps = 1) {
 
 function canPlay(g, card) {
   if (!card) return false;
-  if (g.pendingDraw > 0) {
-    return card.kind === 'stack';
-  }
   if (card.kind === 'wild') return true;
   const top = topCard(g);
   return card.color === g.suit || (top && card.value === top.value);
@@ -126,10 +125,10 @@ function startRound(room) {
     suit: starter.color || COLORS[0],
     turn: 0,
     dir: 1,
-    pendingDraw: 0,
     drawn: false,
     winner: null,
-    log: []
+    log: [],
+    deadline: Date.now() + TURN_MS
   };
   pushLog(room.game, `Match started (${order.length} players). Top: ${starter.value} (${starter.color})`);
 }
@@ -181,12 +180,12 @@ function publicState(room, playerIdx) {
     suit: g.suit,
     dir: g.dir,
     deck: g.deck.length,
-    pendingDraw: g.pendingDraw,
     myTurn,
     drawn: g.drawn,
     playable,
     winner: g.winner ? playerName(room, g.winner) : null,
     youWon: Boolean(g.winner && g.winner === myId),
+    turnMsLeft: g.winner ? null : Math.max(0, g.deadline - Date.now()),
     log: g.log.slice(-6)
   };
 }
@@ -225,10 +224,8 @@ function playCard(room, pid, payload) {
 
   pushLog(g, `${playerName(room, pid)} played ${card.value} (${chosenSuit})`);
 
-  // Winner is the first player with no cards left
   if (hand.length === 0) {
     g.winner = pid;
-    g.pendingDraw = 0;
     pushLog(g, `${playerName(room, pid)} has no cards left and wins!`);
     return null;
   }
@@ -244,13 +241,22 @@ function playCard(room, pid, payload) {
       g.dir *= -1;
       pushLog(g, 'Direction reversed');
     }
-  } else if (card.kind === 'stack') {
-    const add = card.stackValue || stackAmount(card.value);
-    g.pendingDraw += add;
-    pushLog(g, `Stacked +${add} -> total pending draw: +${g.pendingDraw}`);
+  } else if (card.value === 'swap') {
+    const nextPlayerId = g.order[nextIdx(g, 1)];
+    if (nextPlayerId && nextPlayerId !== pid) {
+      [g.hands[pid], g.hands[nextPlayerId]] = [g.hands[nextPlayerId], g.hands[pid]];
+      pushLog(g, `${playerName(room, pid)} swapped entire hand with ${playerName(room, nextPlayerId)}`);
+    }
+  } else if (card.kind === 'draw') {
+    const amount = card.drawCount || drawCountOf(card.value);
+    for (const oppId of g.order) {
+      if (oppId === pid) continue;
+      drawCards(g, oppId, amount);
+    }
+    pushLog(g, `${playerName(room, pid)} played +${amount} — every opponent immediately got ${amount} cards`);
   }
 
-  g.turn = nextIdx(g, steps);
+  advance(g, steps);
   return null;
 }
 
@@ -258,17 +264,6 @@ function drawAction(room, pid) {
   const g = room.game;
   if (!g || g.winner) return 'Game is not active';
   if (g.order[g.turn] !== pid) return 'Not your turn';
-
-  if (g.pendingDraw > 0) {
-    const total = g.pendingDraw;
-    drawCards(g, pid, total);
-    g.pendingDraw = 0;
-    g.drawn = false;
-    pushLog(g, `${playerName(room, pid)} received ${total} stacked cards`);
-    g.turn = nextIdx(g, 1);
-    return null;
-  }
-
   if (g.drawn) return 'Play the drawn card or pass';
 
   const [c] = drawCards(g, pid, 1);
@@ -278,7 +273,7 @@ function drawAction(room, pid) {
     g.drawn = true;
   } else {
     g.drawn = false;
-    g.turn = nextIdx(g, 1);
+    advance(g, 1);
   }
   return null;
 }
@@ -290,7 +285,7 @@ function passAction(room, pid) {
   if (!g.drawn) return 'Draw a card first';
   g.drawn = false;
   pushLog(g, `${playerName(room, pid)} passed`);
-  g.turn = nextIdx(g, 1);
+  advance(g, 1);
   return null;
 }
 
@@ -304,6 +299,7 @@ function removePlayer(g, pid) {
   if (i < g.turn) g.turn = Math.max(0, g.turn - 1);
   if (g.turn >= g.order.length) g.turn = 0;
   g.drawn = false;
+  g.deadline = Date.now() + TURN_MS;
   if (g.order.length === 1 && !g.winner) g.winner = g.order[0];
 }
 
@@ -401,14 +397,32 @@ function register(io, socket, newCode) {
   socket.on('uno:rematch', () => {
     const room = curRoom();
     if (!room || !room.game || !room.game.winner) return;
+    if (room.players.length < 2) return;
     startRound(room);
     broadcast(io, room);
   });
+}
+
+// Runs once from server.js: enforces the turn timer so an AFK player can't block the game.
+function init(io) {
+  setInterval(() => {
+    for (const room of Object.values(rooms)) {
+      const g = room.game;
+      if (!g || g.winner || Date.now() < g.deadline) continue;
+      const pid = g.order[g.turn];
+      drawCards(g, pid, 1);
+      pushLog(g, `${playerName(room, pid)} ran out of time (+1 card)`);
+      g.drawn = false;
+      advance(g, 1);
+      broadcast(io, room);
+    }
+  }, 500);
 }
 
 module.exports = {
   exists: code => Boolean(rooms[code]),
   register,
   join,
-  leave
+  leave,
+  init
 };
