@@ -5,12 +5,14 @@
   let selectedGame = 'chess';
   let selectedMinutes = 10;
   let selectedSide = 'random';
+  let selectedPlayers = 4;
   let activeUI = null;
   let meta = {};
 
   window.GameHub = {
     socket,
     exitToLobby() {
+      socket.emit('leave');
       if (activeUI && typeof activeUI.unmount === 'function') {
         activeUI.unmount();
       }
@@ -28,6 +30,8 @@
     if (chessOpts) {
       chessOpts.classList.toggle('hidden', selectedGame !== 'chess');
     }
+    const unoOpts = $('unoOptions');
+    if (unoOpts) unoOpts.classList.toggle('hidden', selectedGame !== 'uno');
   }
 
   function bindControls() {
@@ -58,8 +62,20 @@
       };
     });
 
+    document.querySelectorAll('#playerPills .pill').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('#playerPills .pill').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedPlayers = Number(btn.dataset.n);
+      };
+    });
+
     $('create').onclick = () => {
       $('err').textContent = '';
+      if (selectedGame === 'uno') {
+        socket.emit('uno:create', { players: selectedPlayers }, enterMatch);
+        return;
+      }
       if (selectedGame !== 'chess') {
         $('err').textContent = '! ' + selectedGame.toUpperCase() + ' ENGINE NOT CONNECTED YET';
         return;

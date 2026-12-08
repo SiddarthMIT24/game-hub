@@ -62,6 +62,8 @@
 
   .pills { display:grid; grid-template-columns:repeat(6, 1fr); gap:8px; margin-bottom:14px; }
   .pills.three { grid-template-columns:repeat(3, 1fr); }
+  .pills.four { grid-template-columns:repeat(4, 1fr); }
+  .game.on.soon::after { content:"SOON"; color:var(--dim); }
   @media (max-width:520px) { .pills { grid-template-columns:repeat(3, 1fr); } }
   .pill {
     padding:9px 8px; font-size:13px; letter-spacing:1.5px; border-radius:4px;
@@ -199,9 +201,9 @@
   <div class="games" id="gameCards">
     <div class="game on" data-game="chess"><span class="ic">♟️</span><b>CHESS</b><small>2 players</small></div>
     <div class="game" data-game="uno"><span class="ic">🃏</span><b>UNO</b><small>2–10 players</small></div>
-    <div class="game" data-game="ludo"><span class="ic">🎲</span><b>LUDO</b><small>4–6 players</small></div>
-    <div class="game" data-game="racing"><span class="ic">🏎️</span><b>RACING</b><small>2 players</small></div>
-    <div class="game" data-game="hockey"><span class="ic">🏒</span><b>HOCKEY</b><small>2 players</small></div>
+    <div class="game soon" data-game="ludo"><span class="ic">🎲</span><b>LUDO</b><small>4–6 players</small></div>
+    <div class="game soon" data-game="racing"><span class="ic">🏎️</span><b>RACING</b><small>2 players</small></div>
+    <div class="game soon" data-game="hockey"><span class="ic">🏒</span><b>HOCKEY</b><small>2 players</small></div>
   </div>
 
   <div id="chessOptions">
@@ -223,6 +225,16 @@
     </div>
   </div>
 
+  <div id="unoOptions" class="hidden">
+    <p class="lbl">// NUMBER OF PLAYERS</p>
+    <div class="pills four" id="playerPills">
+      <button type="button" class="pill" data-n="2">2</button>
+      <button type="button" class="pill" data-n="3">3</button>
+      <button type="button" class="pill active" data-n="4">4</button>
+      <button type="button" class="pill" data-n="5">5</button>
+    </div>
+  </div>
+
   <div class="row"><button type="button" class="act" id="create">&gt; Create Room</button></div>
   <div class="or">// OR //</div>
   <div class="row"><input id="code" maxlength="4" placeholder="CODE"><button type="button" class="act ghost" id="join">Join Room</button></div>
@@ -235,6 +247,7 @@
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/ui-chess.js"></script>
+<script src="/ui-uno.js"></script>
 <script src="/lobby.js"></script>
 </body>
 </html>
