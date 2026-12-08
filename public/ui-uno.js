@@ -1,4 +1,4 @@
-// public/ui-uno.js — Crash-safe Blazing 8s (UNO) UI for 2-10 players.
+// public/ui-uno.js — UNO UI with 4-color wild card art, normal 8s, stack cards, and dark HUD.
 (() => {
   window.GameUIs = window.GameUIs || {};
 
@@ -28,11 +28,11 @@
 
   function glyph(card) {
     if (!card) return '';
-    if (card.kind === 'wild8') return '8';
-    if (card.kind === 'wild4') return '+4';
+    if (card.kind === 'wild') return '✦';
     if (card.value === 'skip') return '⊘';
     if (card.value === 'reverse') return '⇄';
     if (card.value === 'draw2') return '+2';
+    if (card.value === 'draw4') return '+4';
     return String(card.value || '');
   }
 
@@ -51,22 +51,30 @@
     }
 
     const safeCard = card || { kind: 'num', color: 'red', value: '?' };
-    const bandColor = safeCard.color ? (COLOR_MAP[safeCard.color] || '#00e5ff') : '#ef5a43';
+
+    // 4-color design for the Color Changer wild card
+    if (safeCard.kind === 'wild') {
+      return `
+        <svg class="uno-art" viewBox="0 0 100 140" aria-hidden="true">
+          <rect x="0" y="0" width="100" height="140" rx="10" fill="#faf3e3"/>
+          <rect x="6" y="6" width="88" height="128" rx="7" fill="#14202c"/>
+          <path d="M50 70 L50 18 A52 52 0 0 1 92 70 Z" fill="${COLOR_MAP.red}"/>
+          <path d="M50 70 L92 70 A52 52 0 0 1 50 122 Z" fill="${COLOR_MAP.blue}"/>
+          <path d="M50 70 L50 122 A52 52 0 0 1 8 70 Z" fill="${COLOR_MAP.green}"/>
+          <path d="M50 70 L8 70 A52 52 0 0 1 50 18 Z" fill="${COLOR_MAP.yellow}"/>
+          <circle cx="50" cy="70" r="22" fill="#faf3e3" stroke="#14202c" stroke-width="3"/>
+          <text x="50" y="77" text-anchor="middle" font-family="Orbitron,sans-serif" font-weight="900" font-size="18" fill="#14202c">4C</text>
+          <text x="50" y="131" text-anchor="middle" font-family="Share Tech Mono,monospace" font-size="10" fill="#faf3e3" letter-spacing="1">COLOR WILD</text>
+        </svg>
+      `;
+    }
+
+    const bandColor = safeCard.color ? (COLOR_MAP[safeCard.color] || '#00e5ff') : '#00e5ff';
     const label = glyph(safeCard);
     const badge =
-      safeCard.kind === 'wild8' ? 'WILD 8' :
-      safeCard.kind === 'wild4' ? 'BLAZE +4' :
-      safeCard.value === 'skip' ? 'GIDDY UP' :
-      safeCard.value === 'reverse' ? 'WRONG WAY' :
-      safeCard.value === 'draw2' ? 'QUICK DRAW' : '';
-
-    const isWild = safeCard.kind === 'wild8' || safeCard.kind === 'wild4';
-    const centerBlock = isWild
-      ? `<g transform="rotate(-10 50 74)">
-           <rect x="25" y="45" width="50" height="58" rx="8" fill="#faf3e3" stroke="${bandColor}" stroke-width="4"/>
-           <text x="50" y="84" text-anchor="middle" font-family="Orbitron,sans-serif" font-weight="900" font-size="28" fill="${bandColor}">${label}</text>
-         </g>`
-      : `<text x="50" y="82" text-anchor="middle" font-family="Orbitron,sans-serif" font-weight="900" font-size="${label.length > 1 ? '32' : '40'}" fill="#faf3e3" stroke="#1b2631" stroke-width="2">${label}</text>`;
+      safeCard.value === 'skip' ? 'SKIP' :
+      safeCard.value === 'reverse' ? 'REVERSE' :
+      safeCard.kind === 'stack' ? 'STACK' : '';
 
     return `
       <svg class="uno-art" viewBox="0 0 100 140" aria-hidden="true">
@@ -75,7 +83,7 @@
         <path d="M0 108 L100 74 V130 Q100 140 90 140 H10 Q0 140 0 130Z" fill="${bandColor}"/>
         <text x="11" y="28" font-family="Orbitron,sans-serif" font-weight="900" font-size="20" fill="${bandColor}">${label}</text>
         <text x="89" y="130" text-anchor="end" font-family="Orbitron,sans-serif" font-weight="900" font-size="18" fill="#faf3e3">${label}</text>
-        ${centerBlock}
+        <text x="50" y="82" text-anchor="middle" font-family="Orbitron,sans-serif" font-weight="900" font-size="${label.length > 1 ? '32' : '40'}" fill="#faf3e3" stroke="#1b2631" stroke-width="2">${label}</text>
         ${badge ? `<text x="50" y="116" text-anchor="middle" font-family="Share Tech Mono,monospace" font-size="10" fill="#faf3e3" letter-spacing="1">${badge}</text>` : ''}
       </svg>
     `;
@@ -104,7 +112,6 @@
       .uno-seat-top { display:flex; justify-content:space-between; align-items:center; gap:4px; }
       .uno-seat-name { font-family:'Orbitron',sans-serif; font-size:11px; color:#fff; }
       .uno-cnt { padding:1px 6px; border-radius:3px; border:1px solid var(--line); color:var(--acc); font-size:11px; }
-      .uno-vuln { color:#ff8a95; font-size:10px; letter-spacing:1.5px; }
       .uno-table {
         display:flex; align-items:center; justify-content:space-around; flex-wrap:wrap; gap:18px;
         padding:18px; border:1px solid var(--line); border-radius:6px;
@@ -241,7 +248,7 @@
     if (!modal) return;
     modal.innerHTML = `
       <div class="uno-modal-card">
-        <div style="font-family:'Orbitron',sans-serif;font-size:14px;letter-spacing:2px;color:var(--acc)">PICK BLAZING COLOR</div>
+        <div style="font-family:'Orbitron',sans-serif;font-size:14px;letter-spacing:2px;color:var(--acc)">CHOOSE ACTIVE COLOR</div>
         <div class="uno-colors">
           ${['red', 'blue', 'green', 'yellow'].map(c => `
             <button type="button" class="uno-col-btn" data-c="${c}" style="background:${COLOR_MAP[c]}">${c.toUpperCase()}</button>
@@ -323,7 +330,6 @@
       const players = Array.isArray(s.players) ? s.players : [];
       const hand = Array.isArray(s.hand) ? s.hand : [];
       const playable = Array.isArray(s.playable) ? s.playable : [];
-      const catchable = Array.isArray(s.catchable) ? s.catchable : [];
       const log = Array.isArray(s.log) ? s.log : [];
       const pendingDraw = Number(s.pendingDraw) || 0;
 
@@ -341,7 +347,6 @@
               <div style="font-size:11px;color:${p.turn ? 'var(--acc)' : 'var(--dim)'}">
                 ${p.turn ? '● TURN' : 'WAITING'}
               </div>
-              ${p.unoVulnerable ? '<div class="uno-vuln">! NO UNO</div>' : ''}
             </div>
           `).join('')}
         </div>
@@ -370,10 +375,6 @@
               ? `<div class="uno-chip" style="border-color:var(--red);color:#ff8a95">STACK: +${pendingDraw}</div>`
               : ''}
             <div class="uno-actions">
-              <button type="button" class="act" id="unoCall" ${s.canCallUno ? '' : 'disabled'}>UNO!</button>
-              <button type="button" class="act ghost" id="unoCatch" ${catchable.length ? '' : 'disabled'}>
-                Catch UNO${catchable.length ? ` (${catchable[0].name})` : ''}
-              </button>
               ${s.myTurn && s.drawn && !s.winner ? '<button type="button" class="act ghost" id="unoPass">Pass</button>' : ''}
               ${s.winner ? '<button type="button" class="act" id="unoAgain">&gt; Play Again</button>' : ''}
             </div>
@@ -405,17 +406,6 @@
       const passBtn = body.querySelector('#unoPass');
       if (passBtn) passBtn.onclick = () => socket && socket.emit('uno:pass');
 
-      const callBtn = body.querySelector('#unoCall');
-      if (callBtn) callBtn.onclick = () => socket && socket.emit('uno:call');
-
-      const catchBtn = body.querySelector('#unoCatch');
-      if (catchBtn) {
-        catchBtn.onclick = () => {
-          const target = catchable[0];
-          if (socket) socket.emit('uno:catch', target ? { targetId: target.id } : {});
-        };
-      }
-
       const againBtn = body.querySelector('#unoAgain');
       if (againBtn) againBtn.onclick = () => socket && socket.emit('uno:rematch');
 
@@ -428,7 +418,7 @@
             return;
           }
           const card = hand.find(x => x.id === id);
-          if (card && (card.kind === 'wild8' || card.kind === 'wild4')) {
+          if (card && card.kind === 'wild') {
             pickColor(id);
           } else if (socket) {
             socket.emit('uno:play', { id });
