@@ -1,4 +1,4 @@
-// public/ui-uno.js — Cream + diagonal-band + chevron-back cards styled in the dark frosted-glass HUD.
+// public/ui-uno.js — Crash-safe Blazing 8s (UNO) UI for 2-10 players.
 (() => {
   window.GameUIs = window.GameUIs || {};
 
@@ -17,7 +17,7 @@
 
   const q = sel => root && root.querySelector(sel);
 
-  function toast(msg, ms = 2200) {
+  function toast(msg, ms = 2400) {
     const el = q('#unoToast');
     if (!el) return;
     el.textContent = msg;
@@ -33,7 +33,7 @@
     if (card.value === 'skip') return '⊘';
     if (card.value === 'reverse') return '⇄';
     if (card.value === 'draw2') return '+2';
-    return card.value;
+    return String(card.value || '');
   }
 
   function artSVG(card, isBack = false) {
@@ -50,16 +50,17 @@
       `;
     }
 
-    const bandColor = card.color ? (COLOR_MAP[card.color] || '#00e5ff') : '#ef5a43';
-    const label = glyph(card);
+    const safeCard = card || { kind: 'num', color: 'red', value: '?' };
+    const bandColor = safeCard.color ? (COLOR_MAP[safeCard.color] || '#00e5ff') : '#ef5a43';
+    const label = glyph(safeCard);
     const badge =
-      card.kind === 'wild8' ? 'WILD 8' :
-      card.kind === 'wild4' ? 'BLAZE +4' :
-      card.value === 'skip' ? 'GIDDY UP' :
-      card.value === 'reverse' ? 'WRONG WAY' :
-      card.value === 'draw2' ? 'QUICK DRAW' : '';
+      safeCard.kind === 'wild8' ? 'WILD 8' :
+      safeCard.kind === 'wild4' ? 'BLAZE +4' :
+      safeCard.value === 'skip' ? 'GIDDY UP' :
+      safeCard.value === 'reverse' ? 'WRONG WAY' :
+      safeCard.value === 'draw2' ? 'QUICK DRAW' : '';
 
-    const isWild = card.kind === 'wild8' || card.kind === 'wild4';
+    const isWild = safeCard.kind === 'wild8' || safeCard.kind === 'wild4';
     const centerBlock = isWild
       ? `<g transform="rotate(-10 50 74)">
            <rect x="25" y="45" width="50" height="58" rx="8" fill="#faf3e3" stroke="${bandColor}" stroke-width="4"/>
@@ -165,18 +166,25 @@
     toast('! ' + String(msg || 'INVALID ACTION').toUpperCase());
   }
 
+  function cleanupListeners() {
+    if (socket) socket.off('unoError', onUnoError);
+    clearTimeout(toastTimer);
+    pendingWildId = null;
+  }
+
   function mount(container, sock, meta) {
-    unmount();
+    cleanupListeners();
     injectStyles();
+    root = container;
     socket = sock;
     st = null;
-    pendingWildId = null;
 
-    container.innerHTML = `
+    const codeText = (meta && meta.code) || '----';
+    root.innerHTML = `
       <div class="uno-wrap">
         <div class="uno-top">
           <div class="uno-chips">
-            <div class="uno-chip">ROOM <b id="unoCode" style="color:var(--acc);cursor:pointer">${meta.code}</b></div>
+            <div class="uno-chip">ROOM <b id="unoCode" style="color:var(--acc);cursor:pointer">${codeText}</b></div>
             <div class="uno-chip"><span class="uno-dot" id="unoDot"></span><span id="unoSuit">COLOR: --</span></div>
             <div class="uno-chip" id="unoDir">DIR: CW</div>
           </div>
@@ -184,30 +192,47 @@
         </div>
 
         <div id="unoToast" class="uno-toast hidden"></div>
-        <div id="unoBody"></div>
+        <div id="unoBody">
+          <div class="uno-wait">
+            <div style="font-family:'Orbitron',sans-serif;font-size:14px;letter-spacing:2px;color:var(--acc)">CONNECTING TO ROOM…</div>
+          </div>
+        </div>
         <div id="unoModal" class="uno-modal hidden"></div>
       </div>
     `;
 
-    q('#unoExit').onclick = () => {
-      if (window.GameHub && typeof window.GameHub.exitToLobby === 'function') {
-        window.GameHub.exitToLobby();
-      }
-    };
-    q('#unoCode').onclick = () => {
-      if (navigator.clipboard) navigator.clipboard.writeText(meta.code);
-      toast('ROOM CODE COPIED', 1200);
-    };
+    const exitBtn = q('#unoExit');
+    if (exitBtn) {
+      exitBtn.onclick = e => {
+        e.preventDefault();
+        if (window.GameHub && typeof window.GameHub.exitToLobby === 'function') {
+          window.GameHub.exitToLobby();
+        } else {
+          location.reload();
+        }
+      };
+    }
 
-    socket.on('unoError', onUnoError);
+    const codeEl = q('#unoCode');
+    if (codeEl) {
+      codeEl.onclick = () => {
+        if (navigator.clipboard && codeText !== '----') {
+          navigator.clipboard.writeText(codeText).catch(() => {});
+        }
+        toast('ROOM CODE COPIED', 1200);
+      };
+    }
+
+    if (socket && typeof socket.on === 'function') {
+      socket.on('unoError', onUnoError);
+    }
   }
 
   function unmount() {
-    if (socket) socket.off('unoError', onUnoError);
-    clearTimeout(toastTimer);
+    cleanupListeners();
     socket = null;
     st = null;
-    pendingWildId = null;
+    root = null;
   }
 
   function pickColor(cardId) {
@@ -233,167 +258,187 @@
         const id = pendingWildId;
         pendingWildId = null;
         modal.classList.add('hidden');
-        socket.emit('uno:play', { id, color });
+        if (socket) socket.emit('uno:play', { id, color });
       };
     });
 
-    modal.querySelector('#unoCancelPick').onclick = () => {
-      pendingWildId = null;
-      modal.classList.add('hidden');
-    };
+    const cancelBtn = modal.querySelector('#unoCancelPick');
+    if (cancelBtn) {
+      cancelBtn.onclick = () => {
+        pendingWildId = null;
+        modal.classList.add('hidden');
+      };
+    }
   }
 
   function renderWaiting(body, s) {
+    const lobby = Array.isArray(s.lobby) ? s.lobby : [];
+    const max = Number(s.max) || 4;
     body.innerHTML = `
       <div class="uno-wait">
         <div style="font-family:'Orbitron',sans-serif;font-size:15px;letter-spacing:2px;color:var(--acc)">
-          WAITING FOR PLAYERS ${s.lobby.length} / ${s.max}
+          WAITING FOR PLAYERS ${lobby.length} / ${max}
         </div>
         <div class="uno-roster" style="width:100%">
-          ${s.lobby.map(p => `
+          ${lobby.map(p => `
             <div class="uno-seat ${p.you ? 'turn' : ''}">
               <div class="uno-seat-top">
-                <span class="uno-seat-name">${p.name}${p.you ? ' (YOU)' : ''}</span>
+                <span class="uno-seat-name">${p.name || 'Player'}${p.you ? ' (YOU)' : ''}</span>
                 ${p.host ? '<span class="uno-cnt">HOST</span>' : ''}
               </div>
             </div>
           `).join('')}
         </div>
         ${s.host
-          ? `<button type="button" class="act" id="unoStart" ${s.lobby.length < 2 ? 'disabled' : ''}>&gt; Start Game</button>`
+          ? `<button type="button" class="act" id="unoStart" ${lobby.length < 2 ? 'disabled' : ''}>&gt; Start Game</button>`
           : '<div style="font-size:12px;color:var(--dim)">WAITING FOR HOST…</div>'}
       </div>
     `;
     const btn = body.querySelector('#unoStart');
-    if (btn) btn.onclick = () => socket.emit('uno:start');
+    if (btn) {
+      btn.onclick = () => {
+        if (socket) socket.emit('uno:start');
+      };
+    }
   }
 
   function render(s) {
     const body = q('#unoBody');
     if (!body || !s) return;
-    st = s;
+    try {
+      st = s;
+      const dotColor = s.suit ? (COLOR_MAP[s.suit] || '#00e5ff') : '#00e5ff';
+      const dot = q('#unoDot');
+      const suitEl = q('#unoSuit');
+      const dirEl = q('#unoDir');
+      if (dot) dot.style.setProperty('--dot-c', dotColor);
+      if (suitEl) suitEl.textContent = `COLOR: ${(s.suit || '--').toUpperCase()}`;
+      if (dirEl) dirEl.textContent = s.dir === -1 ? 'DIR: ↺ CCW' : 'DIR: ↻ CW';
 
-    const dotColor = s.suit ? (COLOR_MAP[s.suit] || '#00e5ff') : '#00e5ff';
-    const dot = q('#unoDot');
-    const suitEl = q('#unoSuit');
-    const dirEl = q('#unoDir');
-    if (dot) dot.style.setProperty('--dot-c', dotColor);
-    if (suitEl) suitEl.textContent = `COLOR: ${(s.suit || '--').toUpperCase()}`;
-    if (dirEl) dirEl.textContent = s.dir === 1 ? 'DIR: ↻ CW' : 'DIR: ↺ CCW';
+      if (!s.started) {
+        renderWaiting(body, s);
+        return;
+      }
 
-    if (!s.started) {
-      renderWaiting(body, s);
-      return;
-    }
+      const players = Array.isArray(s.players) ? s.players : [];
+      const hand = Array.isArray(s.hand) ? s.hand : [];
+      const playable = Array.isArray(s.playable) ? s.playable : [];
+      const catchable = Array.isArray(s.catchable) ? s.catchable : [];
+      const log = Array.isArray(s.log) ? s.log : [];
+      const pendingDraw = Number(s.pendingDraw) || 0;
 
-    const canDraw = s.myTurn && (s.pendingDraw > 0 || !s.drawn);
-    const drawLabel = s.pendingDraw > 0 ? `TAKE +${s.pendingDraw}` : `DRAW (${s.deck})`;
+      const canDraw = Boolean(s.myTurn && !s.winner && (pendingDraw > 0 || !s.drawn));
+      const drawLabel = pendingDraw > 0 ? `TAKE +${pendingDraw}` : `DRAW (${Number(s.deck) || 0})`;
 
-    body.innerHTML = `
-      <div class="uno-roster">
-        ${s.players.map(p => `
-          <div class="uno-seat ${p.turn ? 'turn' : ''}">
-            <div class="uno-seat-top">
-              <span class="uno-seat-name">${p.name}${p.you ? ' (YOU)' : ''}</span>
-              <span class="uno-cnt">${p.count}</span>
+      body.innerHTML = `
+        <div class="uno-roster">
+          ${players.map(p => `
+            <div class="uno-seat ${p.turn ? 'turn' : ''}">
+              <div class="uno-seat-top">
+                <span class="uno-seat-name">${p.name || 'Player'}${p.you ? ' (YOU)' : ''}</span>
+                <span class="uno-cnt">${p.count ?? 0}</span>
+              </div>
+              <div style="font-size:11px;color:${p.turn ? 'var(--acc)' : 'var(--dim)'}">
+                ${p.turn ? '● TURN' : 'WAITING'}
+              </div>
+              ${p.unoVulnerable ? '<div class="uno-vuln">! NO UNO</div>' : ''}
             </div>
-            <div style="font-size:11px;color:${p.turn ? 'var(--acc)' : 'var(--dim)'}">
-              ${p.turn ? '● TURN' : 'WAITING'}
-            </div>
-            ${p.unoVulnerable ? '<div class="uno-vuln">! NO UNO</div>' : ''}
-          </div>
-        `).join('')}
-      </div>
-
-      <div class="uno-table">
-        <div class="uno-pile">
-          <button type="button" class="uno-deck-btn" id="unoDraw" ${canDraw ? '' : 'disabled'}>
-            ${artSVG(null, true)}
-            <span style="font-family:'Orbitron',sans-serif;font-size:11px;color:var(--acc)">${drawLabel}</span>
-          </button>
-          <span>DRAW PILE</span>
+          `).join('')}
         </div>
 
-        <div class="uno-pile">
-          ${artSVG(s.top, false)}
-          <span>TOP CARD</span>
-        </div>
-
-        <div style="display:flex;flex-direction:column;gap:8px;min-width:170px">
-          <div class="uno-chip">
-            ${s.winner
-              ? `WINNER: ${s.winner.toUpperCase()}`
-              : (s.myTurn ? '> YOUR TURN' : 'OPPONENT TURN')}
-          </div>
-          ${s.pendingDraw > 0
-            ? `<div class="uno-chip" style="border-color:var(--red);color:#ff8a95">STACK: +${s.pendingDraw}</div>`
-            : ''}
-          <div class="uno-actions">
-            <button type="button" class="act" id="unoCall" ${s.canCallUno ? '' : 'disabled'}>UNO!</button>
-            <button type="button" class="act ghost" id="unoCatch" ${s.catchable && s.catchable.length ? '' : 'disabled'}>
-              Catch UNO${s.catchable && s.catchable.length ? ` (${s.catchable[0].name})` : ''}
+        <div class="uno-table">
+          <div class="uno-pile">
+            <button type="button" class="uno-deck-btn" id="unoDraw" ${canDraw ? '' : 'disabled'}>
+              ${artSVG(null, true)}
+              <span style="font-family:'Orbitron',sans-serif;font-size:11px;color:var(--acc)">${drawLabel}</span>
             </button>
-            ${s.myTurn && s.drawn ? '<button type="button" class="act ghost" id="unoPass">Pass</button>' : ''}
-            ${s.winner ? '<button type="button" class="act" id="unoAgain">&gt; Play Again</button>' : ''}
+            <span>DRAW PILE</span>
+          </div>
+
+          <div class="uno-pile">
+            ${artSVG(s.top, false)}
+            <span>TOP CARD</span>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:8px;min-width:170px">
+            <div class="uno-chip">
+              ${s.winner
+                ? `WINNER: ${String(s.winner).toUpperCase()}`
+                : (s.myTurn ? '> YOUR TURN' : 'OPPONENT TURN')}
+            </div>
+            ${pendingDraw > 0
+              ? `<div class="uno-chip" style="border-color:var(--red);color:#ff8a95">STACK: +${pendingDraw}</div>`
+              : ''}
+            <div class="uno-actions">
+              <button type="button" class="act" id="unoCall" ${s.canCallUno ? '' : 'disabled'}>UNO!</button>
+              <button type="button" class="act ghost" id="unoCatch" ${catchable.length ? '' : 'disabled'}>
+                Catch UNO${catchable.length ? ` (${catchable[0].name})` : ''}
+              </button>
+              ${s.myTurn && s.drawn && !s.winner ? '<button type="button" class="act ghost" id="unoPass">Pass</button>' : ''}
+              ${s.winner ? '<button type="button" class="act" id="unoAgain">&gt; Play Again</button>' : ''}
+            </div>
           </div>
         </div>
-      </div>
 
-      <div>
-        <p class="lbl" style="margin:0 0 6px">// YOUR HAND (${s.hand.length})</p>
-        <div class="uno-hand">
-          ${s.hand.map(c => {
-            const ok = s.myTurn && s.playable.includes(c.id);
-            return `
-              <button type="button" class="uno-card-btn ${ok ? 'ok' : 'no'}" data-id="${c.id}" ${s.myTurn ? '' : 'disabled'}>
-                ${artSVG(c, false)}
-              </button>
-            `;
-          }).join('')}
+        <div>
+          <p class="lbl" style="margin:0 0 6px">// YOUR HAND (${hand.length})</p>
+          <div class="uno-hand">
+            ${hand.map(c => {
+              const ok = Boolean(s.myTurn && !s.winner && playable.includes(c.id));
+              return `
+                <button type="button" class="uno-card-btn ${ok ? 'ok' : 'no'}" data-id="${c.id}" ${s.myTurn && !s.winner ? '' : 'disabled'}>
+                  ${artSVG(c, false)}
+                </button>
+              `;
+            }).join('')}
+          </div>
         </div>
-      </div>
 
-      <div class="uno-log">
-        ${(s.log || []).map(line => `<div>&gt; ${line}</div>`).join('')}
-      </div>
-    `;
+        <div class="uno-log">
+          ${log.map(line => `<div>&gt; ${line}</div>`).join('')}
+        </div>
+      `;
 
-    const drawBtn = body.querySelector('#unoDraw');
-    if (drawBtn) drawBtn.onclick = () => socket.emit('uno:draw');
+      const drawBtn = body.querySelector('#unoDraw');
+      if (drawBtn) drawBtn.onclick = () => socket && socket.emit('uno:draw');
 
-    const passBtn = body.querySelector('#unoPass');
-    if (passBtn) passBtn.onclick = () => socket.emit('uno:pass');
+      const passBtn = body.querySelector('#unoPass');
+      if (passBtn) passBtn.onclick = () => socket && socket.emit('uno:pass');
 
-    const callBtn = body.querySelector('#unoCall');
-    if (callBtn) callBtn.onclick = () => socket.emit('uno:call');
+      const callBtn = body.querySelector('#unoCall');
+      if (callBtn) callBtn.onclick = () => socket && socket.emit('uno:call');
 
-    const catchBtn = body.querySelector('#unoCatch');
-    if (catchBtn) {
-      catchBtn.onclick = () => {
-        const target = s.catchable && s.catchable[0];
-        socket.emit('uno:catch', target ? { targetId: target.id } : {});
-      };
+      const catchBtn = body.querySelector('#unoCatch');
+      if (catchBtn) {
+        catchBtn.onclick = () => {
+          const target = catchable[0];
+          if (socket) socket.emit('uno:catch', target ? { targetId: target.id } : {});
+        };
+      }
+
+      const againBtn = body.querySelector('#unoAgain');
+      if (againBtn) againBtn.onclick = () => socket && socket.emit('uno:rematch');
+
+      body.querySelectorAll('.uno-card-btn').forEach(btn => {
+        btn.onclick = () => {
+          if (!s.myTurn || s.winner) return;
+          const id = Number(btn.dataset.id);
+          if (!playable.includes(id)) {
+            toast('! CANNOT PLAY THAT CARD');
+            return;
+          }
+          const card = hand.find(x => x.id === id);
+          if (card && (card.kind === 'wild8' || card.kind === 'wild4')) {
+            pickColor(id);
+          } else if (socket) {
+            socket.emit('uno:play', { id });
+          }
+        };
+      });
+    } catch (err) {
+      toast('! UI RENDER ERROR');
+      body.innerHTML = `<div class="uno-wait"><div style="color:#ff8a95;font-size:12px">RENDER ERROR: ${err.message}</div></div>`;
     }
-
-    const againBtn = body.querySelector('#unoAgain');
-    if (againBtn) againBtn.onclick = () => socket.emit('uno:rematch');
-
-    body.querySelectorAll('.uno-card-btn').forEach(btn => {
-      btn.onclick = () => {
-        if (!s.myTurn || s.winner) return;
-        const id = Number(btn.dataset.id);
-        if (!s.playable.includes(id)) {
-          toast('! CANNOT PLAY THAT CARD');
-          return;
-        }
-        const card = s.hand.find(x => x.id === id);
-        if (card && (card.kind === 'wild8' || card.kind === 'wild4')) {
-          pickColor(id);
-        } else {
-          socket.emit('uno:play', { id });
-        }
-      };
-    });
   }
 
   function onOpponentLeft() {

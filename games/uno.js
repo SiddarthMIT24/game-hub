@@ -435,7 +435,13 @@ function register(io, socket, newCode) {
 
   socket.on('uno:start', () => {
     const room = curRoom();
-    if (!room || room.game || !room.players[0] || room.players[0].id !== socket.id || room.players.length < 2) {
+    if (!room || room.game) return;
+    if (!room.players[0] || room.players[0].id !== socket.id) {
+      socket.emit('unoError', 'Only the host can start');
+      return;
+    }
+    if (room.players.length < 2) {
+      socket.emit('unoError', 'Need at least 2 players');
       return;
     }
     startRound(room);
