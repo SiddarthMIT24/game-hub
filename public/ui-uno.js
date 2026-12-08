@@ -1,4 +1,4 @@
-// public/ui-uno.js — UNO UI with 4-color wild card art, normal 8s, immediate draw cards, and dark HUD.
+// public/ui-uno.js — UNO UI with 4-color wild card art, swap card, auto-draw stack cards, and dark HUD.
 (() => {
   window.GameUIs = window.GameUIs || {};
 
@@ -32,6 +32,7 @@
     if (card.kind === 'wild') return '✦';
     if (card.value === 'skip') return '⊘';
     if (card.value === 'reverse') return '⇄';
+    if (card.value === 'swap') return '⇆';
     if (card.value === 'draw2') return '+2';
     if (card.value === 'draw4') return '+4';
     return String(card.value || '');
@@ -74,7 +75,8 @@
     const badge =
       safeCard.value === 'skip' ? 'SKIP' :
       safeCard.value === 'reverse' ? 'REVERSE' :
-      safeCard.kind === 'draw' ? 'DRAW' : '';
+      safeCard.value === 'swap' ? 'SWAP' :
+      safeCard.kind === 'draw' ? 'AUTO DRAW' : '';
 
     return `
       <svg class="uno-art" viewBox="0 0 100 140" aria-hidden="true">
@@ -83,7 +85,7 @@
         <path d="M0 108 L100 74 V130 Q100 140 90 140 H10 Q0 140 0 130Z" fill="${bandColor}"/>
         <text x="11" y="28" font-family="Orbitron,sans-serif" font-weight="900" font-size="20" fill="${bandColor}">${label}</text>
         <text x="89" y="130" text-anchor="end" font-family="Orbitron,sans-serif" font-weight="900" font-size="18" fill="#faf3e3">${label}</text>
-        <text x="50" y="82" text-anchor="middle" font-family="Orbitron,sans-serif" font-weight="900" font-size="${label.length > 1 ? '32' : '40'}" fill="#faf3e3" stroke="#1b2631" stroke-width="2">${label}</text>
+        <text x="50" y="82" text-anchor="middle" font-family="Orbitron,sans-serif" font-weight="900" font-size="${label.length > 1 ? '30' : '40'}" fill="#faf3e3" stroke="#1b2631" stroke-width="2">${label}</text>
         ${badge ? `<text x="50" y="116" text-anchor="middle" font-family="Share Tech Mono,monospace" font-size="10" fill="#faf3e3" letter-spacing="1">${badge}</text>` : ''}
       </svg>
     `;
@@ -238,7 +240,6 @@
     tickTimer = setInterval(tick, 250);
   }
 
-  // 30-second turn countdown, counted locally from when the update arrived (device clocks differ)
   function tick() {
     const el = q('#unoTimer');
     if (!el) return;
