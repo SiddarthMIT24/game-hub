@@ -1,6 +1,4 @@
-// Thin entry point: serves the site and wires up every game module.
-// To add a game (ludo, racing, hockey...): create games/<name>.js with
-// exists / register / join / leave (and optional init), then add it to GAMES.
+// server.js — Entry point wiring Chess and UNO into Socket.IO.
 const express = require('express');
 const http = require('http');
 const path = require('path');
@@ -11,13 +9,15 @@ const GAMES = [require('./games/chess'), require('./games/uno')];
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
+
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Room codes must be unique across ALL games, so one Join box works for everything.
 function newCode() {
-  let c;
-  do { c = Math.random().toString(36).slice(2, 6).toUpperCase(); } while (GAMES.some(g => g.exists(c)));
-  return c;
+  let code;
+  do {
+    code = Math.random().toString(36).slice(2, 6).toUpperCase();
+  } while (GAMES.some(g => g.exists(code)));
+  return code;
 }
 
 GAMES.forEach(g => g.init && g.init(io));
@@ -38,4 +38,6 @@ io.on('connection', socket => {
   socket.on('disconnect', leaveAll);
 });
 
-server.listen(process.env.PORT || 3000, () => console.log('Running on http://localhost:3000'));
+server.listen(process.env.PORT || 3000, () => {
+  console.log('Running on http://localhost:3000');
+});

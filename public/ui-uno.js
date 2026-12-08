@@ -1,149 +1,404 @@
+// public/ui-uno.js — Cream + diagonal-band + chevron-back cards styled in the dark frosted-glass HUD.
 (() => {
   window.GameUIs = window.GameUIs || {};
 
-  const SUITS = ['♠', '♥', '♦', '♣'];
-  const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
-  const TAGS = { '8': 'WILD', J: 'SKIP', Q: 'REVERSE', '2': '+2', '7': 'SWAP' };
-  const isRed = s => s === '♥' || s === '♦';
+  const COLOR_MAP = {
+    red: '#ef5a43',
+    blue: '#4a78b5',
+    green: '#38b19c',
+    yellow: '#f0ac2c'
+  };
 
-  const CSS = `
-  .uno { display:flex; flex-direction:column; gap:16px; position:relative; }
-  .opps { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
-  .opp { padding:8px 16px; border:1px solid rgba(255,255,255,.14); border-radius:4px; background:rgba(0,0,0,.3); font-size:13px; color:var(--dim); transition:.2s; }
-  .opp b { display:block; color:#fff; letter-spacing:2px; }
-  .opp.turn { border-color:var(--acc); color:var(--acc); box-shadow:0 0 14px rgba(0,229,255,.3); }
-  .piles { display:flex; justify-content:center; align-items:center; gap:24px; padding:10px 0; }
-  .meta { font-size:12px; color:var(--dim); letter-spacing:2px; line-height:1.9; }
-  .meta .suit { font-size:26px; color:#fff; }
-  .meta .suit.red { color:var(--red); }
-  .uc { width:clamp(50px,12vw,66px); aspect-ratio:5/7; border-radius:6px; background:#eef4f8; color:#0b131c; display:flex; flex-direction:column;
-        align-items:center; justify-content:center; position:relative; font-family:'Orbitron',sans-serif; box-shadow:0 3px 10px rgba(0,0,0,.55); user-select:none; transition:.15s; }
-  .uc b { font-size:clamp(15px,4vw,21px); } .uc i { font-style:normal; font-size:clamp(16px,4.5vw,23px); }
-  .uc small { position:absolute; bottom:3px; font-size:8px; letter-spacing:.5px; color:#4b5d6c; }
-  .uc.red { color:#d8283c; }
-  .uc.back { background:repeating-linear-gradient(45deg,#0f1a25 0 6px,#14202c 6px 12px); border:2px solid var(--acc); color:var(--acc); font-size:11px; text-align:center; }
-  .uc.ok { cursor:pointer; box-shadow:0 0 18px var(--acc); transform:translateY(-4px); }
-  .hand { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; min-height:90px; padding-top:10px; }
-  .hand .uc { cursor:pointer; }
-  .hand .uc.ok { transform:translateY(-10px); }
-  .hand .uc.no { opacity:.4; cursor:not-allowed; }
-  .ulog { font-size:12px; color:var(--dim); min-height:54px; line-height:1.6; }
-  .overlay { position:absolute; inset:-8px; z-index:6; background:rgba(5,8,13,.9); backdrop-filter:blur(6px); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; border-radius:4px; }
-  .overlay .row button { font-size:20px; min-width:60px; }
-  .wait-list { display:flex; flex-direction:column; gap:8px; max-width:280px; margin:14px auto; }
-  .wait-list div { padding:8px; border:1px solid rgba(255,255,255,.14); border-radius:4px; }
-  .wait-list .you { border-color:var(--acc); color:#fff; }`;
+  let root = null;
+  let socket = null;
+  let st = null;
+  let pendingWildId = null;
+  let toastTimer = null;
 
-  let root = null, socket = null, st = null, meta = null, errTimer = null;
-  const q = s => root && root.querySelector(s);
+  const q = sel => root && root.querySelector(sel);
 
-  const cardHTML = (c, cls = '', attr = '') =>
-    `<div class="uc ${isRed(c.s) ? 'red' : ''} ${cls}" ${attr}><b>${c.r}</b><i>${c.s}</i><small>${TAGS[c.r] || ''}</small></div>`;
-
-  function onErr(msg) {
-    const el = q('#ustatus');
+  function toast(msg, ms = 2200) {
+    const el = q('#unoToast');
     if (!el) return;
-    el.textContent = '! ' + String(msg).toUpperCase();
-    clearTimeout(errTimer);
-    errTimer = setTimeout(() => { if (st) render(st); }, 1800);
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    if (ms) toastTimer = setTimeout(() => { if (el) el.classList.add('hidden'); }, ms);
   }
 
-  function mount(container, sock, m) {
-    root = container; socket = sock; meta = m; st = null;
-    root.innerHTML = `
-      <style>${CSS}</style>
-      <div class="top">
-        <div class="chip">ROOM<b id="roomCode" title="Click to copy">${m.code}</b></div>
-        <div class="chip" id="ustatus">WAITING…</div>
-        <button type="button" class="act ghost" style="padding:7px 14px;font-size:12px" id="exitBtn">Exit</button>
+  function glyph(card) {
+    if (!card) return '';
+    if (card.kind === 'wild8') return '8';
+    if (card.kind === 'wild4') return '+4';
+    if (card.value === 'skip') return '⊘';
+    if (card.value === 'reverse') return '⇄';
+    if (card.value === 'draw2') return '+2';
+    return card.value;
+  }
+
+  function artSVG(card, isBack = false) {
+    if (isBack) {
+      return `
+        <svg class="uno-art" viewBox="0 0 100 140" aria-hidden="true">
+          <rect x="0" y="0" width="100" height="140" rx="10" fill="#faf3e3"/>
+          <rect x="5" y="5" width="90" height="130" rx="7" fill="#ef6a52"/>
+          <path d="M5 62 L24 50 L38 64 L56 48 L72 62 L95 46 V76 L72 92 L56 78 L38 94 L24 80 L5 92Z" fill="#38b19c"/>
+          <path d="M5 104 L42 124 L30 135 H12 Q5 135 5 128Z" fill="#4a78b5"/>
+          <path d="M62 14 L76 8 L83 20 L69 26Z" fill="#f0ac2c"/>
+          <path d="M12 30 L26 22 L32 34 L18 40Z" fill="#f0ac2c"/>
+        </svg>
+      `;
+    }
+
+    const bandColor = card.color ? (COLOR_MAP[card.color] || '#00e5ff') : '#ef5a43';
+    const label = glyph(card);
+    const badge =
+      card.kind === 'wild8' ? 'WILD 8' :
+      card.kind === 'wild4' ? 'BLAZE +4' :
+      card.value === 'skip' ? 'GIDDY UP' :
+      card.value === 'reverse' ? 'WRONG WAY' :
+      card.value === 'draw2' ? 'QUICK DRAW' : '';
+
+    const isWild = card.kind === 'wild8' || card.kind === 'wild4';
+    const centerBlock = isWild
+      ? `<g transform="rotate(-10 50 74)">
+           <rect x="25" y="45" width="50" height="58" rx="8" fill="#faf3e3" stroke="${bandColor}" stroke-width="4"/>
+           <text x="50" y="84" text-anchor="middle" font-family="Orbitron,sans-serif" font-weight="900" font-size="28" fill="${bandColor}">${label}</text>
+         </g>`
+      : `<text x="50" y="82" text-anchor="middle" font-family="Orbitron,sans-serif" font-weight="900" font-size="${label.length > 1 ? '32' : '40'}" fill="#faf3e3" stroke="#1b2631" stroke-width="2">${label}</text>`;
+
+    return `
+      <svg class="uno-art" viewBox="0 0 100 140" aria-hidden="true">
+        <rect x="0" y="0" width="100" height="140" rx="10" fill="#faf3e3"/>
+        <path d="M0 86 L100 48 V130 Q100 140 90 140 H10 Q0 140 0 130Z" fill="${bandColor}" opacity=".45"/>
+        <path d="M0 108 L100 74 V130 Q100 140 90 140 H10 Q0 140 0 130Z" fill="${bandColor}"/>
+        <text x="11" y="28" font-family="Orbitron,sans-serif" font-weight="900" font-size="20" fill="${bandColor}">${label}</text>
+        <text x="89" y="130" text-anchor="end" font-family="Orbitron,sans-serif" font-weight="900" font-size="18" fill="#faf3e3">${label}</text>
+        ${centerBlock}
+        ${badge ? `<text x="50" y="116" text-anchor="middle" font-family="Share Tech Mono,monospace" font-size="10" fill="#faf3e3" letter-spacing="1">${badge}</text>` : ''}
+      </svg>
+    `;
+  }
+
+  function injectStyles() {
+    if (document.getElementById('unoThemeCss')) return;
+    const s = document.createElement('style');
+    s.id = 'unoThemeCss';
+    s.textContent = `
+      .uno-wrap { display:flex; flex-direction:column; gap:14px; text-align:left; }
+      .uno-top { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+      .uno-chips { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+      .uno-chip {
+        display:inline-flex; align-items:center; gap:8px; padding:6px 12px;
+        border:1px solid var(--line); border-radius:4px; background:rgba(0,0,0,.45);
+        font-size:12px; letter-spacing:2px; color:var(--text);
+      }
+      .uno-dot { width:11px; height:11px; border-radius:50%; background:var(--dot-c, var(--acc)); box-shadow:0 0 8px var(--dot-c, var(--acc)); }
+      .uno-roster { display:grid; grid-template-columns:repeat(auto-fill, minmax(126px, 1fr)); gap:8px; }
+      .uno-seat {
+        padding:8px 10px; border:1px solid rgba(255,255,255,.12); border-radius:4px;
+        background:rgba(0,0,0,.35); font-size:12px; display:flex; flex-direction:column; gap:4px;
+      }
+      .uno-seat.turn { border-color:var(--acc); box-shadow:0 0 14px rgba(0,229,255,.25); background:rgba(0,229,255,.08); }
+      .uno-seat-top { display:flex; justify-content:space-between; align-items:center; gap:4px; }
+      .uno-seat-name { font-family:'Orbitron',sans-serif; font-size:11px; color:#fff; }
+      .uno-cnt { padding:1px 6px; border-radius:3px; border:1px solid var(--line); color:var(--acc); font-size:11px; }
+      .uno-vuln { color:#ff8a95; font-size:10px; letter-spacing:1.5px; }
+      .uno-table {
+        display:flex; align-items:center; justify-content:space-around; flex-wrap:wrap; gap:18px;
+        padding:18px; border:1px solid var(--line); border-radius:6px;
+        background:radial-gradient(circle at 50% 35%, rgba(0,229,255,.08), rgba(5,8,13,.68));
+      }
+      .uno-pile { display:flex; flex-direction:column; align-items:center; gap:8px; }
+      .uno-pile span { font-size:11px; letter-spacing:2px; color:var(--dim); }
+      .uno-deck-btn {
+        background:none; border:0; padding:0; cursor:pointer; position:relative;
+        display:flex; flex-direction:column; align-items:center; gap:6px;
+      }
+      .uno-deck-btn:disabled { opacity:.4; cursor:not-allowed; }
+      .uno-art { width:84px; height:118px; display:block; filter:drop-shadow(0 4px 8px rgba(0,0,0,.55)); border-radius:10px; }
+      .uno-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+      .uno-actions button { padding:8px 13px; font-size:12px; letter-spacing:1.5px; }
+      .uno-hand {
+        display:flex; gap:8px; flex-wrap:wrap; padding:12px; min-height:144px; align-items:center;
+        border:1px solid rgba(255,255,255,.1); border-radius:6px; background:rgba(0,0,0,.35);
+      }
+      .uno-card-btn {
+        background:none; border:0; padding:0; cursor:pointer;
+        transition:transform .14s ease, filter .14s ease;
+      }
+      .uno-card-btn.ok:hover { transform:translateY(-6px); filter:drop-shadow(0 0 12px rgba(0,229,255,.55)); }
+      .uno-card-btn.no { opacity:.42; }
+      .uno-log {
+        max-height:92px; overflow-y:auto; padding:8px 10px; font-size:12px; color:var(--dim);
+        border:1px solid rgba(255,255,255,.08); border-radius:4px; background:rgba(5,8,13,.55);
+      }
+      .uno-log div { padding:2px 0; }
+      .uno-modal {
+        position:fixed; inset:0; z-index:40; background:rgba(5,8,13,.82);
+        backdrop-filter:blur(6px); display:flex; align-items:center; justify-content:center; padding:16px;
+      }
+      .uno-modal-card {
+        background:rgba(10,20,30,.94); border:1px solid var(--acc); border-radius:6px;
+        padding:22px; text-align:center; display:flex; flex-direction:column; gap:14px;
+        box-shadow:0 0 28px rgba(0,229,255,.25);
+      }
+      .uno-colors { display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; }
+      .uno-col-btn {
+        padding:12px 18px; border-radius:4px; border:1px solid rgba(255,255,255,.25);
+        font-family:'Orbitron',sans-serif; font-size:12px; letter-spacing:2px; font-weight:700;
+        color:#05080d; cursor:pointer;
+      }
+      .uno-toast {
+        padding:8px 12px; border-radius:4px; border:1px solid rgba(255,77,94,.6);
+        background:rgba(255,77,94,.14); color:#ff8a95; font-size:12px; letter-spacing:1.5px;
+      }
+      .uno-wait {
+        padding:24px; border:1px solid var(--line); border-radius:6px; background:rgba(0,0,0,.35);
+        text-align:center; display:flex; flex-direction:column; gap:14px; align-items:center;
+      }
+    `;
+    document.head.appendChild(s);
+  }
+
+  function onUnoError(msg) {
+    toast('! ' + String(msg || 'INVALID ACTION').toUpperCase());
+  }
+
+  function mount(container, sock, meta) {
+    unmount();
+    injectStyles();
+    socket = sock;
+    st = null;
+    pendingWildId = null;
+
+    container.innerHTML = `
+      <div class="uno-wrap">
+        <div class="uno-top">
+          <div class="uno-chips">
+            <div class="uno-chip">ROOM <b id="unoCode" style="color:var(--acc);cursor:pointer">${meta.code}</b></div>
+            <div class="uno-chip"><span class="uno-dot" id="unoDot"></span><span id="unoSuit">COLOR: --</span></div>
+            <div class="uno-chip" id="unoDir">DIR: CW</div>
+          </div>
+          <button type="button" class="act ghost" style="padding:7px 14px;font-size:12px" id="unoExit">Exit</button>
+        </div>
+
+        <div id="unoToast" class="uno-toast hidden"></div>
+        <div id="unoBody"></div>
+        <div id="unoModal" class="uno-modal hidden"></div>
       </div>
-      <div class="uno" id="unoBody"></div>`;
-    q('#exitBtn').onclick = () => window.GameHub.exitToLobby();
-    q('#roomCode').onclick = () => navigator.clipboard && navigator.clipboard.writeText(m.code);
-    socket.on('unoError', onErr);
+    `;
+
+    q('#unoExit').onclick = () => {
+      if (window.GameHub && typeof window.GameHub.exitToLobby === 'function') {
+        window.GameHub.exitToLobby();
+      }
+    };
+    q('#unoCode').onclick = () => {
+      if (navigator.clipboard) navigator.clipboard.writeText(meta.code);
+      toast('ROOM CODE COPIED', 1200);
+    };
+
+    socket.on('unoError', onUnoError);
   }
 
   function unmount() {
-    if (socket) socket.off('unoError', onErr);
-    clearTimeout(errTimer);
-    root = null; st = null;
+    if (socket) socket.off('unoError', onUnoError);
+    clearTimeout(toastTimer);
+    socket = null;
+    st = null;
+    pendingWildId = null;
   }
 
-  function renderWaiting() {
-    q('#ustatus').textContent = `LOBBY ${st.lobby.length}/${st.max}`;
-    q('#unoBody').innerHTML = `
-      <p class="sub">SHARE THE ROOM CODE · GAME STARTS WHEN ${st.max} PLAYERS JOIN${st.host ? ' OR WHEN YOU PRESS START' : ''}</p>
-      <div class="wait-list">${st.lobby.map(p => `<div class="${p.you ? 'you' : ''}">${p.name}${p.you ? ' · YOU' : ''}</div>`).join('')}</div>
-      ${st.host ? `<button type="button" class="act" id="startBtn" ${st.lobby.length < 2 ? 'disabled' : ''}>&gt; Start Game</button>` : '<p class="sub">WAITING FOR HOST TO START…</p>'}`;
-    const b = q('#startBtn');
-    if (b) b.onclick = () => socket.emit('uno:start');
+  function pickColor(cardId) {
+    pendingWildId = cardId;
+    const modal = q('#unoModal');
+    if (!modal) return;
+    modal.innerHTML = `
+      <div class="uno-modal-card">
+        <div style="font-family:'Orbitron',sans-serif;font-size:14px;letter-spacing:2px;color:var(--acc)">PICK BLAZING COLOR</div>
+        <div class="uno-colors">
+          ${['red', 'blue', 'green', 'yellow'].map(c => `
+            <button type="button" class="uno-col-btn" data-c="${c}" style="background:${COLOR_MAP[c]}">${c.toUpperCase()}</button>
+          `).join('')}
+        </div>
+        <button type="button" class="act ghost" id="unoCancelPick" style="padding:7px 12px;font-size:12px">Cancel</button>
+      </div>
+    `;
+    modal.classList.remove('hidden');
+
+    modal.querySelectorAll('.uno-col-btn').forEach(btn => {
+      btn.onclick = () => {
+        const color = btn.dataset.c;
+        const id = pendingWildId;
+        pendingWildId = null;
+        modal.classList.add('hidden');
+        socket.emit('uno:play', { id, color });
+      };
+    });
+
+    modal.querySelector('#unoCancelPick').onclick = () => {
+      pendingWildId = null;
+      modal.classList.add('hidden');
+    };
+  }
+
+  function renderWaiting(body, s) {
+    body.innerHTML = `
+      <div class="uno-wait">
+        <div style="font-family:'Orbitron',sans-serif;font-size:15px;letter-spacing:2px;color:var(--acc)">
+          WAITING FOR PLAYERS ${s.lobby.length} / ${s.max}
+        </div>
+        <div class="uno-roster" style="width:100%">
+          ${s.lobby.map(p => `
+            <div class="uno-seat ${p.you ? 'turn' : ''}">
+              <div class="uno-seat-top">
+                <span class="uno-seat-name">${p.name}${p.you ? ' (YOU)' : ''}</span>
+                ${p.host ? '<span class="uno-cnt">HOST</span>' : ''}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+        ${s.host
+          ? `<button type="button" class="act" id="unoStart" ${s.lobby.length < 2 ? 'disabled' : ''}>&gt; Start Game</button>`
+          : '<div style="font-size:12px;color:var(--dim)">WAITING FOR HOST…</div>'}
+      </div>
+    `;
+    const btn = body.querySelector('#unoStart');
+    if (btn) btn.onclick = () => socket.emit('uno:start');
   }
 
   function render(s) {
-    if (!root || !s) return;
+    const body = q('#unoBody');
+    if (!body || !s) return;
     st = s;
-    if (!s.started) return renderWaiting();
 
-    const cur = s.players.find(p => p.turn);
-    const status = s.winner ? '■ ' + (s.youWon ? 'YOU WIN' : s.winner + ' WINS')
-      : s.myTurn ? (s.drawn ? '> PLAY THE DRAWN CARD OR PASS' : '> YOUR TURN')
-      : `> ${cur ? cur.name : ''}'S TURN`;
-    q('#ustatus').textContent = status;
+    const dotColor = s.suit ? (COLOR_MAP[s.suit] || '#00e5ff') : '#00e5ff';
+    const dot = q('#unoDot');
+    const suitEl = q('#unoSuit');
+    const dirEl = q('#unoDir');
+    if (dot) dot.style.setProperty('--dot-c', dotColor);
+    if (suitEl) suitEl.textContent = `COLOR: ${(s.suit || '--').toUpperCase()}`;
+    if (dirEl) dirEl.textContent = s.dir === 1 ? 'DIR: ↻ CW' : 'DIR: ↺ CCW';
 
-    const hand = [...s.hand].sort((a, b) => SUITS.indexOf(a.s) - SUITS.indexOf(b.s) || RANKS.indexOf(a.r) - RANKS.indexOf(b.r));
-    const canDraw = s.myTurn && !s.drawn;
+    if (!s.started) {
+      renderWaiting(body, s);
+      return;
+    }
 
-    q('#unoBody').innerHTML = `
-      <div class="opps">${s.players.filter(p => !p.you).map(p =>
-        `<div class="opp ${p.turn ? 'turn' : ''}"><b>${p.name}</b>${p.count} CARD${p.count === 1 ? '' : 'S'}${p.count === 1 ? ' · LAST!' : ''}</div>`).join('')}</div>
+    const canDraw = s.myTurn && (s.pendingDraw > 0 || !s.drawn);
+    const drawLabel = s.pendingDraw > 0 ? `TAKE +${s.pendingDraw}` : `DRAW (${s.deck})`;
 
-      <div class="piles">
-        <div class="uc back ${canDraw ? 'ok' : ''}" id="drawPile" style="cursor:${canDraw ? 'pointer' : 'default'}">DRAW<br>${s.deck}</div>
-        ${cardHTML(s.top)}
-        <div class="meta">SUIT<br><span class="suit ${isRed(s.suit) ? 'red' : ''}">${s.suit}</span><br>${s.dir === 1 ? '↻ CLOCKWISE' : '↺ COUNTER'}</div>
+    body.innerHTML = `
+      <div class="uno-roster">
+        ${s.players.map(p => `
+          <div class="uno-seat ${p.turn ? 'turn' : ''}">
+            <div class="uno-seat-top">
+              <span class="uno-seat-name">${p.name}${p.you ? ' (YOU)' : ''}</span>
+              <span class="uno-cnt">${p.count}</span>
+            </div>
+            <div style="font-size:11px;color:${p.turn ? 'var(--acc)' : 'var(--dim)'}">
+              ${p.turn ? '● TURN' : 'WAITING'}
+            </div>
+            ${p.unoVulnerable ? '<div class="uno-vuln">! NO UNO</div>' : ''}
+          </div>
+        `).join('')}
       </div>
 
-      <div class="ulog">${s.log.map(l => `&gt; ${l}`).join('<br>')}</div>
-      ${s.myTurn && s.drawn ? '<div class="row"><button type="button" class="act ghost" id="passBtn">Pass</button></div>' : ''}
-      <div class="hand">${hand.map(c => {
-        const ok = s.playable.includes(c.id);
-        return cardHTML(c, s.myTurn ? (ok ? 'ok' : 'no') : '', `data-id="${c.id}"`);
-      }).join('')}</div>
-      ${s.winner ? `<div class="overlay"><h1 style="font-size:28px">${s.youWon ? 'YOU WIN' : s.winner + ' WINS'}</h1>
-        <button type="button" class="act" id="rematchBtn">&gt; Play Again</button></div>` : ''}`;
+      <div class="uno-table">
+        <div class="uno-pile">
+          <button type="button" class="uno-deck-btn" id="unoDraw" ${canDraw ? '' : 'disabled'}>
+            ${artSVG(null, true)}
+            <span style="font-family:'Orbitron',sans-serif;font-size:11px;color:var(--acc)">${drawLabel}</span>
+          </button>
+          <span>DRAW PILE</span>
+        </div>
 
-    if (canDraw) q('#drawPile').onclick = () => socket.emit('uno:draw');
-    const pb = q('#passBtn'); if (pb) pb.onclick = () => socket.emit('uno:pass');
-    const rb = q('#rematchBtn'); if (rb) rb.onclick = () => socket.emit('uno:rematch');
-    root.querySelectorAll('.hand .uc').forEach(el => { el.onclick = () => clickCard(Number(el.dataset.id)); });
-  }
+        <div class="uno-pile">
+          ${artSVG(s.top, false)}
+          <span>TOP CARD</span>
+        </div>
 
-  function overlay(html) {
-    const o = document.createElement('div');
-    o.className = 'overlay';
-    o.innerHTML = html;
-    q('#unoBody').appendChild(o);
-    return o;
-  }
+        <div style="display:flex;flex-direction:column;gap:8px;min-width:170px">
+          <div class="uno-chip">
+            ${s.winner
+              ? `WINNER: ${s.winner.toUpperCase()}`
+              : (s.myTurn ? '> YOUR TURN' : 'OPPONENT TURN')}
+          </div>
+          ${s.pendingDraw > 0
+            ? `<div class="uno-chip" style="border-color:var(--red);color:#ff8a95">STACK: +${s.pendingDraw}</div>`
+            : ''}
+          <div class="uno-actions">
+            <button type="button" class="act" id="unoCall" ${s.canCallUno ? '' : 'disabled'}>UNO!</button>
+            <button type="button" class="act ghost" id="unoCatch" ${s.catchable && s.catchable.length ? '' : 'disabled'}>
+              Catch UNO${s.catchable && s.catchable.length ? ` (${s.catchable[0].name})` : ''}
+            </button>
+            ${s.myTurn && s.drawn ? '<button type="button" class="act ghost" id="unoPass">Pass</button>' : ''}
+            ${s.winner ? '<button type="button" class="act" id="unoAgain">&gt; Play Again</button>' : ''}
+          </div>
+        </div>
+      </div>
 
-  function clickCard(id) {
-    if (!st || !st.myTurn) return;
-    const c = st.hand.find(x => x.id === id);
-    if (!c) return;
-    if (!st.playable.includes(id)) return onErr('Cannot play that card');
+      <div>
+        <p class="lbl" style="margin:0 0 6px">// YOUR HAND (${s.hand.length})</p>
+        <div class="uno-hand">
+          ${s.hand.map(c => {
+            const ok = s.myTurn && s.playable.includes(c.id);
+            return `
+              <button type="button" class="uno-card-btn ${ok ? 'ok' : 'no'}" data-id="${c.id}" ${s.myTurn ? '' : 'disabled'}>
+                ${artSVG(c, false)}
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
 
-    if (c.r === '8') {
-      const o = overlay(`<div class="sub" style="margin:0">CHOOSE A SUIT</div><div class="row">${SUITS.map(s =>
-        `<button type="button" class="act" data-s="${s}" style="${isRed(s) ? 'color:#ff8a95' : ''}">${s}</button>`).join('')}</div>`);
-      o.querySelectorAll('button').forEach(b => { b.onclick = () => socket.emit('uno:play', { id, suit: b.dataset.s }); });
-    } else if (c.r === '7' && st.hand.length > 1) {
-      const o = overlay(`<div class="sub" style="margin:0">SWAP HANDS WITH</div><div class="row">${st.players.map((p, i) =>
-        p.you ? '' : `<button type="button" class="act" data-i="${i}">${p.name} (${p.count})</button>`).join('')}</div>`);
-      o.querySelectorAll('button').forEach(b => { b.onclick = () => socket.emit('uno:play', { id, target: Number(b.dataset.i) }); });
-    } else {
-      socket.emit('uno:play', { id });
+      <div class="uno-log">
+        ${(s.log || []).map(line => `<div>&gt; ${line}</div>`).join('')}
+      </div>
+    `;
+
+    const drawBtn = body.querySelector('#unoDraw');
+    if (drawBtn) drawBtn.onclick = () => socket.emit('uno:draw');
+
+    const passBtn = body.querySelector('#unoPass');
+    if (passBtn) passBtn.onclick = () => socket.emit('uno:pass');
+
+    const callBtn = body.querySelector('#unoCall');
+    if (callBtn) callBtn.onclick = () => socket.emit('uno:call');
+
+    const catchBtn = body.querySelector('#unoCatch');
+    if (catchBtn) {
+      catchBtn.onclick = () => {
+        const target = s.catchable && s.catchable[0];
+        socket.emit('uno:catch', target ? { targetId: target.id } : {});
+      };
     }
+
+    const againBtn = body.querySelector('#unoAgain');
+    if (againBtn) againBtn.onclick = () => socket.emit('uno:rematch');
+
+    body.querySelectorAll('.uno-card-btn').forEach(btn => {
+      btn.onclick = () => {
+        if (!s.myTurn || s.winner) return;
+        const id = Number(btn.dataset.id);
+        if (!s.playable.includes(id)) {
+          toast('! CANNOT PLAY THAT CARD');
+          return;
+        }
+        const card = s.hand.find(x => x.id === id);
+        if (card && (card.kind === 'wild8' || card.kind === 'wild4')) {
+          pickColor(id);
+        } else {
+          socket.emit('uno:play', { id });
+        }
+      };
+    });
   }
 
-  window.GameUIs.uno = { mount, render, unmount, onOpponentLeft() {} };
+  function onOpponentLeft() {
+    toast('A PLAYER LEFT THE ROOM');
+  }
+
+  window.GameUIs.uno = { mount, render, unmount, onOpponentLeft };
 })();

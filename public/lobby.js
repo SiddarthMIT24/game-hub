@@ -1,3 +1,4 @@
+// public/lobby.js — Lobby controller for Chess and UNO (2-10 players).
 (() => {
   const socket = io();
   const $ = id => document.getElementById(id);
@@ -31,13 +32,15 @@
       chessOpts.classList.toggle('hidden', selectedGame !== 'chess');
     }
     const unoOpts = $('unoOptions');
-    if (unoOpts) unoOpts.classList.toggle('hidden', selectedGame !== 'uno');
+    if (unoOpts) {
+      unoOpts.classList.toggle('hidden', selectedGame !== 'uno');
+    }
   }
 
   function bindControls() {
     document.querySelectorAll('#gameCards .game[data-game]').forEach(card => {
       card.onclick = () => {
-        if (card.classList.contains('off')) return;
+        if (card.classList.contains('off') || card.classList.contains('soon')) return;
         document.querySelectorAll('#gameCards .game').forEach(c => c.classList.remove('on'));
         card.classList.add('on');
         selectedGame = card.dataset.game;
@@ -66,7 +69,8 @@
       btn.onclick = () => {
         document.querySelectorAll('#playerPills .pill').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
-        selectedPlayers = Number(btn.dataset.n);
+        const n = Number(btn.dataset.n);
+        selectedPlayers = Number.isInteger(n) && n >= 2 && n <= 10 ? n : 4;
       };
     });
 
