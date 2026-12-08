@@ -19,8 +19,16 @@
       $('matchView').innerHTML = '';
       $('matchView').classList.add('hidden');
       $('lobbyView').classList.remove('hidden');
+      syncGameOptions();
     }
   };
+
+  function syncGameOptions() {
+    const chessOpts = $('chessOptions');
+    if (chessOpts) {
+      chessOpts.classList.toggle('hidden', selectedGame !== 'chess');
+    }
+  }
 
   function bindControls() {
     document.querySelectorAll('#gameCards .game[data-game]').forEach(card => {
@@ -29,6 +37,8 @@
         document.querySelectorAll('#gameCards .game').forEach(c => c.classList.remove('on'));
         card.classList.add('on');
         selectedGame = card.dataset.game;
+        $('err').textContent = '';
+        syncGameOptions();
       };
     });
 
@@ -50,6 +60,10 @@
 
     $('create').onclick = () => {
       $('err').textContent = '';
+      if (selectedGame !== 'chess') {
+        $('err').textContent = '! ' + selectedGame.toUpperCase() + ' ENGINE NOT CONNECTED YET';
+        return;
+      }
       socket.emit('create', { minutes: selectedMinutes, colorChoice: selectedSide }, enterMatch);
     };
 
@@ -61,6 +75,8 @@
     $('code').addEventListener('keydown', e => {
       if (e.key === 'Enter') $('join').click();
     });
+
+    syncGameOptions();
   }
 
   function enterMatch(res) {
@@ -69,13 +85,14 @@
       return;
     }
 
-    const ui = window.GameUIs && window.GameUIs[selectedGame];
+    const gameKey = res.gameType || selectedGame;
+    const ui = window.GameUIs && window.GameUIs[gameKey];
     if (!ui) {
       $('err').textContent = '! GAME UI NOT LOADED';
       return;
     }
 
-    meta = { code: res.code, color: res.color, gameType: selectedGame };
+    meta = { code: res.code, color: res.color, gameType: gameKey };
     activeUI = ui;
 
     $('lobbyView').classList.add('hidden');
