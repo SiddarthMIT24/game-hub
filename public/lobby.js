@@ -1,0 +1,100 @@
+(() => {
+  const socket = io();
+  const $ = id => document.getElementById(id);
+
+  let selectedGame = 'chess';
+  let selectedMinutes = 10;
+  let selectedSide = 'random';
+  let activeUI = null;
+  let meta = {};
+
+  window.GameHub = {
+    socket,
+    exitToLobby() {
+      if (activeUI && typeof activeUI.unmount === 'function') {
+        activeUI.unmount();
+      }
+      activeUI = null;
+      meta = {};
+      $('matchView').innerHTML = '';
+      $('matchView').classList.add('hidden');
+      $('lobbyView').classList.remove('hidden');
+    }
+  };
+
+  function bindControls() {
+    document.querySelectorAll('#gameCards .game[data-game]').forEach(card => {
+      card.onclick = () => {
+        if (card.classList.contains('off')) return;
+        document.querySelectorAll('#gameCards .game').forEach(c => c.classList.remove('on'));
+        card.classList.add('on');
+        selectedGame = card.dataset.game;
+      };
+    });
+
+    document.querySelectorAll('#timePills .pill').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('#timePills .pill').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedMinutes = Number(btn.dataset.min);
+      };
+    });
+
+    document.querySelectorAll('#sidePills .pill').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('#sidePills .pill').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedSide = btn.dataset.side;
+      };
+    });
+
+    $('create').onclick = () => {
+      $('err').textContent = '';
+      socket.emit('create', { minutes: selectedMinutes, colorChoice: selectedSide }, enterMatch);
+    };
+
+    $('join').onclick = () => {
+      $('err').textContent = '';
+      socket.emit('join', $('code').value, enterMatch);
+    };
+
+    $('code').addEventListener('keydown', e => {
+      if (e.key === 'Enter') $('join').click();
+    });
+  }
+
+  function enterMatch(res) {
+    if (!res || !res.ok) {
+      $('err').textContent = '! ' + ((res && res.error) || 'FAILED').toUpperCase();
+      return;
+    }
+
+    const ui = window.GameUIs && window.GameUIs[selectedGame];
+    if (!ui) {
+      $('err').textContent = '! GAME UI NOT LOADED';
+      return;
+    }
+
+    meta = { code: res.code, color: res.color, gameType: selectedGame };
+    activeUI = ui;
+
+    $('lobbyView').classList.add('hidden');
+    $('matchView').classList.remove('hidden');
+    $('matchView').innerHTML = '';
+    activeUI.mount($('matchView'), socket, meta);
+  }
+
+  socket.on('state', s => {
+    if (activeUI && typeof activeUI.render === 'function') {
+      activeUI.render(s, meta);
+    }
+  });
+
+  socket.on('left', () => {
+    if (activeUI && typeof activeUI.onOpponentLeft === 'function') {
+      activeUI.onOpponentLeft();
+    }
+  });
+
+  bindControls();
+})();
