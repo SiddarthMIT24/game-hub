@@ -25,19 +25,32 @@
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
       const now = audioCtx.currentTime;
-      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
       if (type === 'move') {
-        osc.type = 'triangle'; osc.frequency.setValueAtTime(190, now); osc.frequency.exponentialRampToValueAtTime(75, now + 0.06);
-        gain.gain.setValueAtTime(0.18, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
-        osc.start(now); osc.stop(now + 0.07);
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(190, now);
+        osc.frequency.exponentialRampToValueAtTime(75, now + 0.06);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+        osc.start(now);
+        osc.stop(now + 0.07);
       } else if (type === 'capture') {
-        osc.type = 'sawtooth'; osc.frequency.setValueAtTime(320, now); osc.frequency.exponentialRampToValueAtTime(85, now + 0.09);
-        gain.gain.setValueAtTime(0.2, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
-        osc.start(now); osc.stop(now + 0.1);
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(320, now);
+        osc.frequency.exponentialRampToValueAtTime(85, now + 0.09);
+        gain.gain.setValueAtTime(0.2, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+        osc.start(now);
+        osc.stop(now + 0.1);
       } else if (type === 'check') {
-        osc.type = 'sine'; osc.frequency.setValueAtTime(520, now); osc.frequency.setValueAtTime(660, now + 0.08);
-        gain.gain.setValueAtTime(0.16, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-        osc.start(now); osc.stop(now + 0.23);
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.setValueAtTime(660, now + 0.08);
+        gain.gain.setValueAtTime(0.16, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.start(now);
+        osc.stop(now + 0.23);
       }
     } catch {}
   }
@@ -50,24 +63,41 @@
   }
 
   function computeCaptures(fen) {
-    const start = { P:8, N:2, B:2, R:2, Q:1, p:8, n:2, b:2, r:2, q:1 };
-    const val = { p:1, n:3, b:3, r:5, q:9 };
-    for (const ch of fen.split(' ')[0]) if (start[ch] !== undefined) start[ch]--;
+    const start = { P: 8, N: 2, B: 2, R: 2, Q: 1, p: 8, n: 2, b: 2, r: 2, q: 1 };
+    const val = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+    for (const ch of fen.split(' ')[0]) {
+      if (start[ch] !== undefined) start[ch]--;
+    }
 
     const wLost = [], bLost = [];
     let wScore = 0, bScore = 0;
-    for (const k of ['q','r','b','n','p']) {
-      for (let i = 0; i < start[k]; i++) { bLost.push(k); wScore += val[k]; }
-      for (let i = 0; i < start[k.toUpperCase()]; i++) { wLost.push(k.toUpperCase()); bScore += val[k]; }
+    for (const k of ['q', 'r', 'b', 'n', 'p']) {
+      for (let i = 0; i < start[k]; i++) {
+        bLost.push(k);
+        wScore += val[k];
+      }
+      for (let i = 0; i < start[k.toUpperCase()]; i++) {
+        wLost.push(k.toUpperCase());
+        bScore += val[k];
+      }
     }
     return {
-      wCaptured: bLost, bCaptured: wLost,
+      wCaptured: bLost,
+      bCaptured: wLost,
       wAdv: wScore > bScore ? `+${wScore - bScore}` : '',
       bAdv: bScore > wScore ? `+${bScore - wScore}` : ''
     };
   }
 
-  let root = null, socket = null, myColor = null, st = null, selected = null, pendingPromo = null, prevMoveCount = 0, clockTimer = null;
+  let root = null;
+  let socket = null;
+  let myColor = null;
+  let st = null;
+  let selected = null;
+  let pendingPromo = null;
+  let prevMoveCount = 0;
+  let clockTimer = null;
+
   const q = sel => root && root.querySelector(sel);
 
   function getLiveClocks() {
@@ -164,7 +194,13 @@
       </div>
     `;
 
-    q('#exitBtn').onclick = () => location.reload();
+    q('#exitBtn').onclick = () => {
+      if (window.GameHub && typeof window.GameHub.exitToLobby === 'function') {
+        window.GameHub.exitToLobby();
+      } else {
+        location.reload();
+      }
+    };
     q('#roomCode').onclick = () => {
       if (navigator.clipboard) navigator.clipboard.writeText(meta.code);
     };
@@ -180,6 +216,9 @@
   function unmount() {
     if (clockTimer) clearInterval(clockTimer);
     clockTimer = null;
+    st = null;
+    selected = null;
+    pendingPromo = null;
     root = null;
   }
 
@@ -189,8 +228,9 @@
   }
 
   function render(s) {
-    if (!root) return;
-    const newCount = s.sanHistory.length;
+    if (!root || !s || !s.fen) return;
+    const historyList = Array.isArray(s.sanHistory) ? s.sanHistory : [];
+    const newCount = historyList.length;
     if (st && newCount > prevMoveCount) {
       if (s.check) playTone('check');
       else if (s.lastMove && s.lastMove.captured) playTone('capture');
@@ -198,11 +238,12 @@
     }
     prevMoveCount = newCount;
     st = s;
-    selected = null;
     pendingPromo = null;
     q('#promoModal').classList.add('hidden');
 
-    q('#timeChip').textContent = `${st.timeMinutes} MIN`;
+    if (st.timeMinutes) {
+      q('#timeChip').textContent = `${st.timeMinutes} MIN`;
+    }
 
     const rows = st.fen.split(' ')[0].split('/');
     const grid = rows.map(r => {
@@ -214,17 +255,18 @@
       return row;
     });
 
-    if (st.over) q('#status').textContent = '■ ' + st.result.toUpperCase();
-    else if (!st.started) q('#status').textContent = 'WAITING FOR OPPONENT…';
+    const isReady = Boolean(st.started || st.players >= 2);
+    if (st.over) q('#status').textContent = '■ ' + String(st.result || 'GAME OVER').toUpperCase();
+    else if (!isReady) q('#status').textContent = 'WAITING FOR OPPONENT…';
     else if (st.drawOfferedBy === myColor) q('#status').textContent = 'DRAW OFFER SENT…';
     else q('#status').textContent = (st.turn === myColor ? '> YOUR TURN' : "> OPPONENT'S TURN") + (st.check ? ' // CHECK' : '');
 
     const topColor = myColor === 'w' ? 'b' : 'w';
     const botColor = myColor;
-    q('#topName').textContent = (topColor === 'w' ? '⚪ White' : '⚫ Black') + (!st.started ? ' · WAITING' : ' · OPPONENT');
+    q('#topName').textContent = (topColor === 'w' ? '⚪ White' : '⚫ Black') + (!isReady ? ' · WAITING' : ' · OPPONENT');
     q('#botName').textContent = (botColor === 'w' ? '⚪ White' : '⚫ Black') + ' · YOU';
-    q('#topBar').classList.toggle('turn', st.started && !st.over && st.turn === topColor);
-    q('#botBar').classList.toggle('turn', st.started && !st.over && st.turn === botColor);
+    q('#topBar').classList.toggle('turn', isReady && !st.over && st.turn === topColor);
+    q('#botBar').classList.toggle('turn', isReady && !st.over && st.turn === botColor);
 
     updateClocksUI();
 
@@ -236,7 +278,8 @@
     q('#topCap').innerHTML = topList.map(c => pieceSVG(c, '')).join('') + (topAdv ? ` <span>${topAdv}</span>` : '');
     q('#botCap').innerHTML = botList.map(c => pieceSVG(c, '')).join('') + (botAdv ? ` <span>${botAdv}</span>` : '');
 
-    const validTargets = selected ? st.moves.filter(m => m.from === selected) : [];
+    const moveList = Array.isArray(st.moves) ? st.moves : [];
+    const validTargets = selected ? moveList.filter(m => m.from === selected) : [];
     const board = q('#board');
     board.innerHTML = '';
 
@@ -263,38 +306,42 @@
         if (vr === 7) d.insertAdjacentHTML('beforeend', `<span class="coord file">${file}</span>`);
         if (p) d.insertAdjacentHTML('beforeend', pieceSVG(p));
 
-        d.onclick = () => clickSquare(name, p, validTargets);
+        d.onclick = () => clickSquare(name, p, moveList);
         board.appendChild(d);
       }
     }
 
     const ml = q('#moveList');
     ml.innerHTML = '';
-    for (let i = 0; i < st.sanHistory.length; i += 2) {
+    for (let i = 0; i < historyList.length; i += 2) {
       const row = document.createElement('div');
       row.className = 'move-row';
-      row.innerHTML = `<span>${i / 2 + 1}.</span><span>${st.sanHistory[i] || ''}</span><span>${st.sanHistory[i + 1] || ''}</span>`;
+      row.innerHTML = `<span>${i / 2 + 1}.</span><span>${historyList[i] || ''}</span><span>${historyList[i + 1] || ''}</span>`;
       ml.appendChild(row);
     }
     ml.scrollTop = ml.scrollHeight;
 
-    const active = st.started && !st.over;
+    const active = isReady && !st.over;
     q('#offerDraw').disabled = !active || st.drawOfferedBy === myColor;
     q('#resignBtn').disabled = !active;
     q('#drawBanner').classList.toggle('hidden', !(active && st.drawOfferedBy && st.drawOfferedBy !== myColor));
     q('#rematchBtn').classList.toggle('hidden', !st.over);
   }
 
-  function clickSquare(name, piece, validTargets) {
-    if (!st || !st.started || st.over || st.turn !== myColor) return;
+  function clickSquare(name, piece, moveList) {
+    if (!st || st.over || st.turn !== myColor) return;
+    const isReady = Boolean(st.started || st.players >= 2);
+    if (!isReady) return;
 
-    const matchingMoves = validTargets.filter(m => m.to === name);
+    const currentTargets = selected ? moveList.filter(m => m.from === selected) : [];
+    const matchingMoves = currentTargets.filter(m => m.to === name);
     if (selected && matchingMoves.length > 0) {
       if (matchingMoves[0].promotion) {
         openPromotionPicker(selected, name);
         return;
       }
       socket.emit('move', { from: selected, to: name });
+      selected = null;
       return;
     }
 
