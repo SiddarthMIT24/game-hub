@@ -1,4 +1,4 @@
-// public/ui-uno.js — UNO UI with 4-color wild card art, normal 8s, stack cards, and dark HUD.
+// public/ui-uno.js — UNO UI with 4-color wild card art, normal 8s, immediate draw cards, and dark HUD.
 (() => {
   window.GameUIs = window.GameUIs || {};
 
@@ -14,6 +14,7 @@
   let st = null;
   let pendingWildId = null;
   let toastTimer = null;
+  let tickTimer = null;
 
   const q = sel => root && root.querySelector(sel);
 
@@ -52,7 +53,6 @@
 
     const safeCard = card || { kind: 'num', color: 'red', value: '?' };
 
-    // 4-color design for the Color Changer wild card
     if (safeCard.kind === 'wild') {
       return `
         <svg class="uno-art" viewBox="0 0 100 140" aria-hidden="true">
@@ -74,7 +74,7 @@
     const badge =
       safeCard.value === 'skip' ? 'SKIP' :
       safeCard.value === 'reverse' ? 'REVERSE' :
-      safeCard.kind === 'stack' ? 'STACK' : '';
+      safeCard.kind === 'draw' ? 'DRAW' : '';
 
     return `
       <svg class="uno-art" viewBox="0 0 100 140" aria-hidden="true">
@@ -176,6 +176,7 @@
   function cleanupListeners() {
     if (socket) socket.off('unoError', onUnoError);
     clearTimeout(toastTimer);
+    clearInterval(tickTimer);
     pendingWildId = null;
   }
 
@@ -194,6 +195,7 @@
             <div class="uno-chip">ROOM <b id="unoCode" style="color:var(--acc);cursor:pointer">${codeText}</b></div>
             <div class="uno-chip"><span class="uno-dot" id="unoDot"></span><span id="unoSuit">COLOR: --</span></div>
             <div class="uno-chip" id="unoDir">DIR: CW</div>
+            <div class="uno-chip" id="unoTimer">TIME --</div>
           </div>
           <button type="button" class="act ghost" style="padding:7px 14px;font-size:12px" id="unoExit">Exit</button>
         </div>
@@ -233,6 +235,18 @@
     if (socket && typeof socket.on === 'function') {
       socket.on('unoError', onUnoError);
     }
+    tickTimer = setInterval(tick, 250);
+  }
+
+  // 30-second turn countdown, counted locally from when the update arrived (device clocks differ)
+  function tick() {
+    const el = q('#unoTimer');
+    if (!el) return;
+    if (!st || st.turnMsLeft == null) { el.textContent = 'TIME --'; return; }
+    const sec = Math.ceil(Math.max(0, st.turnMsLeft - (Date.now() - st.recvAt)) / 1000);
+    el.textContent = 'TIME ' + sec + 's';
+    el.style.color = st.myTurn && sec <= 8 ? '#ff8a95' : '';
+    el.style.borderColor = st.myTurn && sec <= 8 ? '#ff4d5e' : '';
   }
 
   function unmount() {
@@ -313,6 +327,7 @@
     const body = q('#unoBody');
     if (!body || !s) return;
     try {
+      if (s !== st) s.recvAt = Date.now();
       st = s;
       const dotColor = s.suit ? (COLOR_MAP[s.suit] || '#00e5ff') : '#00e5ff';
       const dot = q('#unoDot');
@@ -331,10 +346,9 @@
       const hand = Array.isArray(s.hand) ? s.hand : [];
       const playable = Array.isArray(s.playable) ? s.playable : [];
       const log = Array.isArray(s.log) ? s.log : [];
-      const pendingDraw = Number(s.pendingDraw) || 0;
 
-      const canDraw = Boolean(s.myTurn && !s.winner && (pendingDraw > 0 || !s.drawn));
-      const drawLabel = pendingDraw > 0 ? `TAKE +${pendingDraw}` : `DRAW (${Number(s.deck) || 0})`;
+      const canDraw = Boolean(s.myTurn && !s.winner && !s.drawn);
+      const drawLabel = `DRAW (${Number(s.deck) || 0})`;
 
       body.innerHTML = `
         <div class="uno-roster">
@@ -371,9 +385,6 @@
                 ? `WINNER: ${String(s.winner).toUpperCase()}`
                 : (s.myTurn ? '> YOUR TURN' : 'OPPONENT TURN')}
             </div>
-            ${pendingDraw > 0
-              ? `<div class="uno-chip" style="border-color:var(--red);color:#ff8a95">STACK: +${pendingDraw}</div>`
-              : ''}
             <div class="uno-actions">
               ${s.myTurn && s.drawn && !s.winner ? '<button type="button" class="act ghost" id="unoPass">Pass</button>' : ''}
               ${s.winner ? '<button type="button" class="act" id="unoAgain">&gt; Play Again</button>' : ''}

@@ -63,7 +63,7 @@
   .pills { display:grid; grid-template-columns:repeat(6, 1fr); gap:8px; margin-bottom:14px; }
   .pills.three { grid-template-columns:repeat(3, 1fr); }
   .pills.four { grid-template-columns:repeat(4, 1fr); }
-  .pills.five { grid-template-columns:repeat(5, 1fr); }
+  .pills.many { grid-template-columns:repeat(auto-fit, minmax(48px, 1fr)); }
   .game.on.soon::after { content:"SOON"; color:var(--dim); }
   @media (max-width:520px) { .pills { grid-template-columns:repeat(3, 1fr); } }
   .pill {
@@ -185,7 +185,7 @@
   }
 
   .credit {
-    position:fixed; left:0; right:0; bottom:0; z-index:2; text-align:center; padding:10px;
+    position:fixed; left:0; right:0; bottom:0; z-index:10; text-align:center; padding:10px;
     font-size:12px; letter-spacing:3px; color:var(--dim);
     background:linear-gradient(to top, rgba(5,8,13,.95), transparent); pointer-events:none;
   }
@@ -227,16 +227,14 @@
   </div>
 
   <div id="unoOptions" class="hidden">
-    <p class="lbl">// NUMBER OF PLAYERS (2–10)</p>
-    <div class="pills five" id="playerPills">
+    <p class="lbl">// NUMBER OF PLAYERS</p>
+    <div class="pills many" id="playerPills">
       <button type="button" class="pill" data-n="2">2</button>
       <button type="button" class="pill" data-n="3">3</button>
       <button type="button" class="pill active" data-n="4">4</button>
       <button type="button" class="pill" data-n="5">5</button>
       <button type="button" class="pill" data-n="6">6</button>
-      <button type="button" class="pill" data-n="7">7</button>
       <button type="button" class="pill" data-n="8">8</button>
-      <button type="button" class="pill" data-n="9">9</button>
       <button type="button" class="pill" data-n="10">10</button>
     </div>
   </div>
